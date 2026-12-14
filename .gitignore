@@ -1,0 +1,15 @@
+﻿build/
+tmp/
+gen_cache/
+OpenSceneGraph/
+reference/
+dist/
+osgverse/applications/tidewater_demo/assets/
+*.bmp
+*.log
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.lib
+*.dll
