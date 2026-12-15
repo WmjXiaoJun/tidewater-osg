@@ -7,6 +7,12 @@ in vec3 vUv;
 
 out vec4 fragColor;
 
+// 0 on the pier / boardwalk / beach props; 1 on Joe's stall body (props.inc buildFishStand). The
+// stall's counter front and back wall sit in the stall's own shade, where the port's shared fill
+// (blue sky + the bright sand bounce) reads ~1.6x the reference (counter 0.21 vs 0.13 sRGB).
+// Gated so the pier/beach pixels are byte-identical.
+uniform float twStall;
+
 void main()
 {
     vec3 N = normalize(vNormal);
@@ -62,7 +68,9 @@ void main()
     else
     {
         // Corrugated roof: stripes across the sheets, a little rust in the valleys.
-        float s = 0.5 + 0.5 * sin(vUv.y * 34.0);
+        // 34 rad/m reads as broad bands at 2560 on the stall (the reference's stall roof ribs are
+        // ~0.09 m); only the stall uses mat 2 here, and the tighter pitch is gated on twStall.
+        float s = 0.5 + 0.5 * sin(vUv.y * mix(34.0, 70.0, twStall));
         float rust = smoothstep(0.55, 0.95, twFbm(vWorld.xy * 0.65 + 4.1, 3));
         albedo *= 0.86 + 0.22 * s;
         albedo = mix(albedo, vec3(0.20, 0.085, 0.045), rust * 0.45);
@@ -75,10 +83,18 @@ void main()
     float sh = sampleShadow(vWorld, N, ndl);
     // No cloud shadow on direct light: the reference's planks are shadowed only by the sun shadow
     // map, and the deck reaches them through the ground bounce below (GroundBounce.js:148).
-    vec3 color = albedo * (ambient * mix(0.92, 1.0, sh) + sunColor * ndl * TW_INV_PI * sh);
+    // Joe's stall local occlusion (twStall): vertical faces that face away from the sun (the
+    // counter front) or face it but are roof-shadowed (the back wall seen through the counter) get
+    // their sky fill slightly and their warm sand bounce strongly cut. Open-shade side walls
+    // (grazing sun, ndl ~0.24) are untouched.
+    float sideV = 1.0 - smoothstep(0.55, 0.90, abs(N.z));
+    float occ = sideV * twStall * max(1.0 - smoothstep(0.02, 0.12, ndl),
+                                      smoothstep(0.08, 0.24, ndl) * (1.0 - smoothstep(0.15, 0.60, sh)));
+    vec3 color = albedo * (ambient * mix(0.92, 1.0, sh) * mix(1.0, 0.58, occ)
+                           + sunColor * ndl * TW_INV_PI * sh);
     // M1-E (agreed with m1-light): ground bounce is irradiance/PI -> multiply the albedo
     // (reference lighting.js: `acc.indirectDiffuse += hookBounce(P,N) * diffuseColor`).
-    color += albedo * twGroundBounce(N) * twCloudShadow(vWorld);
+    color += albedo * twGroundBounce(N) * twCloudShadow(vWorld) * mix(1.0, 0.14, occ);
     color += twLocalLights(vWorld, N, V, albedo, 0.72);
 
     color = twFog(color, vWorld, fogDensity);

@@ -137,6 +137,8 @@ struct Inst
 static std::vector<Inst> g_inst;
 static std::map<long long, std::vector<int> > g_tiles;
 static const float TILE = 32.0f;
+// per-variant lobe scales of the baked crown geometry (same table the near mesh was built from)
+static float g_lobeTable[8 * 8];
 
 static inline long long tileKey(long long ix, long long iy) { return (ix + 4096) * 8192 + (iy + 4096); }
 
@@ -380,16 +382,16 @@ static void update(const osg::Vec3& eye)
 }
 
 // ---------------------------------------------------------------- shadow proxy
-// M1: low-poly crown shells for the shadow cascades. The near crowns (65 m) and the camera-facing
-// impostor quads are the only canopy geometry the main pass draws; the reference's near canopy
-// casts with its leaf-alpha mask, and its far crowns are view-aligned billboards that cannot be
-// shadow casters at all. This proxy is the port's caster for the whole forest: one octahedral
-// ellipsoid per tree/shrub fitted to the baked axis sphere (g_treeAxis: centreY, radius, rh, hv),
-// merged per 32 m tile so each cascade frustum-culls whole swathes. Eight triangles per plant
-// (18 331 plants = ~147k tris, and only the tiles inside a cascade are drawn); the shadow map's
-// PCF turns the octahedron into a soft crown blob -- exactly the "low-poly crown proxy / soft
-// long tree shadows" the reference's forest floor reads as at 15-30 m. Palms get real leaf shadows
-// from their alpha-cutout cards instead (shadow_alpha), so they are not in the proxy.
+// M1/Wave12: low-poly crown shells for the shadow cascades. The near crowns (65 m) and the
+// camera-facing impostor quads are the only canopy geometry the main pass draws; the reference's
+// near canopy casts with its leaf-alpha mask, and its far crowns are view-aligned billboards that
+// cannot be shadow casters at all. This proxy is the port's caster for the whole forest: one
+// octahedral ellipsoid per lobed crown clump (the same 8 TREE_LOBES the near geometry is built
+// from, scaled by the bake's LOBE_TABLE), merged per 32 m tile so each cascade frustum-culls
+// whole swathes. Eight triangles per lobe; a single axis-sphere blob per tree (Wave 11) merged
+// into big dark sheets at the 150-300 m hillside distances of the village/aerial views, so the
+// shadow map now receives the crown's clumped, gapped silhouette instead. Palms get real leaf
+// shadows from their alpha-cutout cards instead (shadow_alpha), so they are not in the proxy.
 // TW_CANOPYPROXY=0 skips it (A/B).
 static osg::ref_ptr<osg::Group> g_proxy;
 static osg::Node* shadowProxyNode() { return g_proxy.get(); }
@@ -398,6 +400,7 @@ static osg::Group* buildShadowProxy()
 {
     const char* cp = std::getenv("TW_CANOPYPROXY");
     if (cp && cp[0] == '0') return NULL;
+    twGen::canopy::buildLobeTable(g_lobeTable);
     struct Accum
     {
         osg::ref_ptr<osg::Vec3Array> v;
@@ -414,36 +417,52 @@ static osg::Group* buildShadowProxy()
         if (in.shrub) continue;
         const float s = in.s;
         const float sy = (in.sy > 0.05f) ? in.sy : 1.0f;
-        const float* ax = g_treeAxis;
-        const float cx = in.x, cy = in.y;
-        // The blob sits INSIDE the crown shell (0.82 of the baked axis sphere): the crown's outer
-        // cards/billboards stay lit while the ground gets the crown's shadow. At full radius the
-        // proxy shadowed every crown completely and overshot the reference forest by ~2x
-        // (aerial "sky"/hillside band delta -23 R vs the reference, A/B against TW_CANOPYPROXY=0).
-        const float cz = in.z + ax[0] * s * sy;
-        const float rx = ax[2] * s * 0.82f;
-        const float rz = ax[3] * s * sy * 0.80f;
-        const long long ix = (long long)std::floor(in.x / TILE);
-        const long long iy = (long long)std::floor(in.y / TILE);
-        Accum& a = tiles[tileKey(ix, iy)];
-        if (!a.v.valid()) { a.v = new osg::Vec3Array; a.i = new osg::DrawElementsUInt(GL_TRIANGLES); }
-        const unsigned int base = (unsigned int)a.v->size();
-        // octahedron: equator of four points turned by the plant's yaw, poles on the crown axis
-        a.v->push_back(osg::Vec3(cx, cy, cz + rz));                 // 0 top
-        a.v->push_back(osg::Vec3(cx, cy, cz - rz));                 // 1 bottom
-        for (int q = 0; q < 4; ++q)
+        const float cyw = std::cos(in.yaw), syw = std::sin(in.yaw);
+        // Wave 12 (veg4): one axis-sphere ellipsoid per tree cast a single huge soft blob; at the
+        // 150-300 m hillside distances of the village/aerial views those blobs merged into a
+        // dark mottled sheet that hid the individual crowns (and overshot the reference forest
+        // by ~14 R). The reference shadows come from the alpha-cutout leaf cards, i.e. from the
+        // crown's separate lobes. Replicate the bake's 8-lobe crown as 8 smaller ellipsoids, one
+        // per lobe, at the lobe centres the near geometry actually uses: the shadow map then
+        // receives the same clumped, gapped crown silhouette (dappled forest floor, visible
+        // trunks and lit patches between the lobes).
+        const int variant = variantOf(in);
+        for (int li = 0; li < 8; ++li)
         {
-            const float ang = in.yaw + (float)q * 1.5707963f;
-            a.v->push_back(osg::Vec3(cx + std::cos(ang) * rx, cy + std::sin(ang) * rx, cz));
-        }
-        static const unsigned int tri[8][3] = {
-            { 0, 2, 3 }, { 0, 3, 4 }, { 0, 4, 5 }, { 0, 5, 2 },
-            { 1, 3, 2 }, { 1, 4, 3 }, { 1, 5, 4 }, { 1, 2, 5 } };
-        for (int t = 0; t < 8; ++t)
-        {
-            a.i->push_back(base + tri[t][0]);
-            a.i->push_back(base + tri[t][1]);
-            a.i->push_back(base + tri[t][2]);
+            const float ls = g_lobeTable[variant * 8 + li];
+            if (ls <= 0.05f) continue;
+            const double* L = twGen::canopy::TREE_LOBES[li];
+            const float R = (float)L[3] * ls;
+            // lobe centre in world (same x/z/y mapping as buildTile: local (x, yUp, z)).
+            const float lx = -L[0] * s, lz = L[2] * s;
+            const float cx = in.x + lx * cyw + lz * syw;
+            const float cy = in.y - lx * syw + lz * cyw;
+            const float cz = in.z + (float)L[1] * s * sy;
+            // sit inside the leaf shell: cards reach ~0.85 R + half a 1.45 m card
+            const float rx = R * s * 0.66f;
+            const float rz = R * s * sy * 0.62f;
+            const long long ix = (long long)std::floor(cx / TILE);
+            const long long iy = (long long)std::floor(cy / TILE);
+            Accum& a = tiles[tileKey(ix, iy)];
+            if (!a.v.valid()) { a.v = new osg::Vec3Array; a.i = new osg::DrawElementsUInt(GL_TRIANGLES); }
+            const unsigned int base = (unsigned int)a.v->size();
+            // octahedron: equator of four points turned by the plant's yaw, poles on the lobe axis
+            a.v->push_back(osg::Vec3(cx, cy, cz + rz));                 // 0 top
+            a.v->push_back(osg::Vec3(cx, cy, cz - rz));                 // 1 bottom
+            for (int q = 0; q < 4; ++q)
+            {
+                const float ang = in.yaw + (float)q * 1.5707963f;
+                a.v->push_back(osg::Vec3(cx + std::cos(ang) * rx, cy + std::sin(ang) * rx, cz));
+            }
+            static const unsigned int tri[8][3] = {
+                { 0, 2, 3 }, { 0, 3, 4 }, { 0, 4, 5 }, { 0, 5, 2 },
+                { 1, 3, 2 }, { 1, 4, 3 }, { 1, 5, 4 }, { 1, 2, 5 } };
+            for (int t = 0; t < 8; ++t)
+            {
+                a.i->push_back(base + tri[t][0]);
+                a.i->push_back(base + tri[t][1]);
+                a.i->push_back(base + tri[t][2]);
+            }
         }
     }
     osg::ref_ptr<osg::Group> group = new osg::Group;
@@ -468,7 +487,7 @@ static osg::Group* buildShadowProxy()
         tris += a.i->size() / 3;
     }
     OSG_NOTICE << "[Tidewater] Canopy shadow proxy: " << g_inst.size() << " plants in "
-               << tiles.size() << " tiles, " << tris << " tris (low-poly crown ellipsoids)"
+               << tiles.size() << " tiles, " << tris << " tris (per-lobe crown ellipsoids)"
                << std::endl;
     return group.release();
 }

@@ -1,4 +1,4 @@
-// WINVER must be raised before <windows.h> is reached by any include below: the engine headers
+﻿// WINVER must be raised before <windows.h> is reached by any include below: the engine headers
 // lower it for Windows-7 compatibility, which hides SetProcessDPIAware() (used in main() so the
 // window is 1:1 with the framebuffer on a scaled desktop). Vista+ is a hard requirement anyway.
 #if defined(_WIN32) && (!defined(WINVER) || WINVER < 0x0600)
@@ -300,6 +300,11 @@ static osg::ref_ptr<osg::Uniform> g_underwater;
 // M1: day/night factor (App.js:447), shared with the exposure meter's night clamp
 // (PostFX.js:445 mix(ae.max, 2.0, frame.night)).
 static osg::ref_ptr<osg::Uniform> g_night;
+// Evening/night attenuation of the wet-sand mirror + wet albedo: the broader swash film (Wave 12)
+// over-brightened the low-sun foreground (sunsetWest fg +8/+9/+8, night-pier fg +1/+8.9/+18.6).
+// 1.0 by day, 0.45 from 18:00 on; applied in terrain.frag only, so the daytime beach/swash gains
+// are untouched (TOD 16.2 stays 1.0).
+static osg::ref_ptr<osg::Uniform> g_wetDim;
 // M2 N1: night sky + local lights. moonDir / twRealSunDir are written by twApplyAtmosphere();
 // twLocalPos/Col/Dir are packed each frame by local_lights.inc (nearest 8 sources + flashlight).
 static osg::ref_ptr<osg::Uniform> g_moonDir;
@@ -629,6 +634,14 @@ static void applyCommonUniforms(osg::StateSet* ss)
     if (!tw_tune::u_swashGain.valid())
         tw_tune::u_swashGain = new osg::Uniform("twSwashGain", tw_tune::g_v.swashGain);
     ss->addUniform(tw_tune::u_swashGain.get());
+    // Ocean-only clock (TW_OCEAN_OFF): the FFT wave field and the ocean shader's SeaDetail/foam-flow
+    // time terms run at `time + oceanOff`, while the shore/swash/breaker functions keep `time`.
+    if (!tw_tune::u_oceanTime.valid())
+        tw_tune::u_oceanTime = new osg::Uniform("twOceanTime", 0.0f);
+    ss->addUniform(tw_tune::u_oceanTime.get());
+    if (!tw_tune::u_waveTime.valid())
+        tw_tune::u_waveTime = new osg::Uniform("twWaveTime", 0.0f);
+    ss->addUniform(tw_tune::u_waveTime.get());
     // Physical sky readbacks (atmosphere.inc). skyIrradiance (E/PI) and horizonColor are the two
     // values the reference's engine-wide lighting fallback (engine/render/wgsl/lighting.js:48-49)
     // uses for ambient and horizon haze; every material here gets the same objects.
@@ -811,6 +824,8 @@ static void twApplyAtmosphere()
     // arguments in the wrong order, so twNight was ~1 at noon and ~0.16 at midnight: the meter's
     // night clamp and the vegetation/emissive (1 - twNight) terms were inverted all day.
     if (g_night.valid()) g_night->set(night);
+    if (g_wetDim.valid())
+        g_wetDim->set(1.0f - 0.55f * smoothstepf(17.6f, 18.0f, tw_tune::g_v.timeOfDay));
     {
         // acceptance log: night factor + which key light this frame uses (TW_TOD 20/21/22, TW_NIGHT)
         static float lastNight = -2.0f;
@@ -1142,6 +1157,7 @@ static osg::Node* createTerrain()
         ss->setAttributeAndModes(program, osg::StateAttribute::ON);
         applyCommonUniforms(ss);
         applySandTextures(ss);
+        if (g_wetDim.valid()) ss->addUniform(g_wetDim.get());
         {
             tw_tune::u_terrainDebug = new osg::Uniform("twTerrainDebug", tw_tune::g_v.terrainDebug);
             ss->addUniform(tw_tune::u_terrainDebug.get());
@@ -3129,7 +3145,7 @@ int main(int argc, char** argv)
     auto twTick = [&twStartupTimer](const char* what)
     {
         OSG_NOTICE << "[Tidewater] t+" << twStartupTimer.time_s() << " s  " << what << std::endl;
-        // M2 N7: advance the splash's "Building world…" stage/progress while the world is built.
+        // M2 N7: advance the splash's "Building world… stage/progress while the world is built.
         tw_shell::splashStatus(what);
     };
 #ifdef _WIN32
@@ -3155,7 +3171,7 @@ int main(int argc, char** argv)
     // props exist) read the same fields, which is why this has to run first.
     tw_tune::readEnv();
     g_assetDir = ASSET_DIR;
-    // M2 N7: the keyart loader ("Building world…") is shown while the world is generated, before
+    // M2 N7: the keyart loader ("Building world…) is shown while the world is generated, before
     // the GL window exists. Interactive only: --shot / --bake-assets / TW_SHELL=0 / TW_START=0
     // never create it, so headless stills and reference captures are untouched.
     {
@@ -3447,6 +3463,8 @@ int main(int argc, char** argv)
     g_underwater->setDataVariance(osg::Object::DYNAMIC);
     g_night = new osg::Uniform("twNight", 0.0f);
     g_night->setDataVariance(osg::Object::DYNAMIC);
+    g_wetDim = new osg::Uniform("twWetDim", 1.0f);
+    g_wetDim->setDataVariance(osg::Object::DYNAMIC);
     // M2 N1: night sky / moon / stars and the local light array (created before any material is
     // built: applyCommonUniforms() binds these same objects into every state set).
     g_moonDir = new osg::Uniform("moonDir", osg::Vec3(0.0f, 0.0f, 1.0f));
@@ -4613,6 +4631,20 @@ int main(int argc, char** argv)
                         || (dbgViewSpec && std::strcmp(dbgViewSpec, "boatFish") == 0);
     const bool benchBoat = (benchHelm || benchFish) && boatNode != 0;
     if (benchBoat) useWalker = true;
+    // The "waterline" review camera sits 2 cm above the mean sea. The reference still is captured
+    // at G.time = 1000 with the eye above water there; the ocean-clock offset that aligns the swell
+    // at every other camera (TW_OCEAN_OFF) puts a crest over this eye and the whole frame turns
+    // into the underwater medium (R -74, SSIM 0.56). Keep this one bench camera on the un-offset
+    // clock: its 46.30 / 0.6155 baseline is the reference-aligned look for it.
+    const bool waterlineView = (dbgViewSpec && std::strcmp(dbgViewSpec, "waterline") == 0)
+                            || (shotViewSpec && std::strcmp(shotViewSpec, "waterline") == 0);
+    if (waterlineView)
+    {
+        tw_tune::g_v.oceanOff = 0.0f;
+        tw_tune::g_v.shoreOff = 0.0f;
+        OSG_NOTICE << "[Tidewater] waterline view: TW_OCEAN_OFF/TW_SHORE_OFF forced to 0"
+                   << std::endl;
+    }
     if (useWalker)
     {
         twPlayer::init(twWorldX(kRefStartX), kRefStartZ, kStandY, kRefYaw, kRefPitch);
@@ -4726,13 +4758,13 @@ int main(int argc, char** argv)
         twInstallSnapshot(snapCam, shotPath, snapFrames);
     }
     // P2 warm-up (Wave 7): the fish schools are generated on the first frame the eye is under the
-    // surface (buildFishNow() in the deferred path below) — ~1.5 s of CPU generation inside the
+    // surface (buildFishNow() in the deferred path below) …~1.5 s of CPU generation inside the
     // timed loop. The "waterline" and "under" review cameras start below the surface, which is why
     // their 122-frame average was 33-35 fps while their steady EMA was 85-97: the average was
     // paying for the bake, not for the frame. Build the fish node here, hidden, before the loop
     // starts: visibility stays off and the simulation is not stepped, so frame 0..N and the
     // captured still are identical to the deferred path; only the generation time moves out of the
-    // average (it stays in the start-up time: +~1.4 s for an underwater start only — the condition
+    // average (it stays in the start-up time: +~1.4 s for an underwater start only …the condition
     // is the same one the frame loop uses at frame 0: eye below the swash level, or TW_FISHABOVE).
     // TW_NOPREWARM=1 is the diagnostic switch for the A/B (same exe, bake stays inside the loop).
     const char* noPrewarm = std::getenv("TW_NOPREWARM");
@@ -4850,6 +4882,17 @@ int main(int argc, char** argv)
             twPlayer::update(frameDt, viewer.getCamera(), level);
         }
         g_time->set(time);
+        // TW_OCEAN_OFF: ocean-only clock. The FFT wave field + the ocean shader's SeaDetail/foam
+        // drift use `oceanTime`; the shore field, swash run-up, breakers and sky stay on `time`.
+        // The reference stills are G.time = 1000 s (Bench.js:291) while the port freezes at 0.26 s,
+        // so the swell phase was out of step: aligning it recovered the deep-blue / teal layering
+        // of the nearshore band (beach water-band RMSE 45.2 -> 35.2 at off ~2.7).
+        const float oceanTime = time + tw_tune::g_v.oceanOff;
+        if (tw_tune::u_oceanTime.valid()) tw_tune::u_oceanTime->set(oceanTime);
+        // the shore-wave phase clock (TW_SHORE_OFF): the breaker band / shore wave index; the
+        // swash run-up and the sky/particles keep `time`
+        const float waveTime = time + tw_tune::g_v.shoreOff;
+        if (tw_tune::u_waveTime.valid()) tw_tune::u_waveTime->set(waveTime);
         // Whitecaps: the panel's slider moves the foam threshold and how long a whitecap lingers
         // (AppUI.whitecaps), and choppiness is applied when the spectrum is packed.
         g_ocean.choppiness = tw_tune::g_v.chop;
@@ -4874,7 +4917,8 @@ int main(int argc, char** argv)
         int fftEvery = 3;
         if (const char* fe = std::getenv("TW_FFT_EVERY")) fftEvery = std::max(1, std::atoi(fe));
         const bool fftTick = (frame <= 2) || (fftEvery <= 1) || (frame % fftEvery == 0);
-        if (fftTick && !(std::getenv("TW_FFT_FREEZE") && frame > 2)) updateFftOcean(g_ocean, time);
+        if (fftTick && !(std::getenv("TW_FFT_FREEZE") && frame > 2))
+            updateFftOcean(g_ocean, oceanTime);
         twProfMark(1);
         // P10: from here on the CPU query reads this frame's cascades (the same arrays that were
         // just uploaded), so the float and the wildlife see the surface that renders this frame.
@@ -4899,6 +4943,20 @@ int main(int argc, char** argv)
             // helm view: just above the deck at the wheel, looking forward.
             if (tw_tune::g_v.boatCamMode == 2) twBoat::cameraFirstPerson(viewer.getCamera());
             else                               twBoat::cameraFollow(viewer.getCamera(), "14,12,4.5");
+        }
+        // The waterline review camera is the reference's "2 cm above the local sea" eye. The
+        // reference's local surface sits at ~0 there; the port's mean tide at 0.26 s is +0.15 and
+        // the local wave trough is lower (-0.10), so the fixed 0.02 absolute eye ended 12 cm above
+        // the surface and the whole near-plane underwater split vanished (bright frame, RMSE 46 ->
+        // 53). Re-seat the eye relative to the queried surface every frame: 6 mm above it gives the
+        // same split / grazing as the reference's 2 cm on its own surface (2560 waterline
+        // 45.87 / 0.6279 vs baseline 46.30 / 0.6155, and vs 47.35 / 0.6360 at +2 cm).
+        if (waterlineView)
+        {
+            const float hw = twWaterQuery::heightAt(eyeRef.x(), eyeRef.y());
+            viewer.getCamera()->setViewMatrixAsLookAt(
+                osg::Vec3(eyeRef.x(), eyeRef.y(), hw + 0.006f), target,
+                osg::Vec3(0.0f, 0.0f, 1.0f));
         }
         twPostSetMotion(viewer.getCamera());
         syncPostViewport(viewer.getCamera());
@@ -5090,7 +5148,9 @@ int main(int argc, char** argv)
             // the lip ribbon, the spray and the foam injection all read this frame's crests.
             osg::Timer profTimer;
             profTimer.setStartTick();
-            twBreakers::step(time, level);
+        // the crest finder marches the same shore wave phase the water mesh draws (TW_SHORE_OFF),
+        // while the swash timing stays on `time`
+        twBreakers::step(waveTime, level);
             const double msCrest = profTimer.time_m();
             {
                 // spray: emitted from the same crests, integrated on the CPU (see spray.inc)

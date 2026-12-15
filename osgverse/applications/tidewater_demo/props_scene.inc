@@ -151,8 +151,11 @@ namespace twStall
                 const float yy = sy * dhalf;
                 return osg::Vec3(x + sx * hwid, yy, z0 + std::tan(pitch) * yy);
             };
-            const osg::Vec4 tin = (i == 2) ? osg::Vec4(0.115f, 0.055f, 0.032f, 1)
-                                           : osg::Vec4(0.135f, 0.128f, 0.120f, 1);
+            // Weathered corrugated iron, not solid rust: the reference's stall roof reads as
+            // gray-blue tin with rust streaks and a rusty front sheet, and the port's orange
+            // sheet (0.115,0.055,0.032) dominated the top of the stall in the village view.
+            const osg::Vec4 tin = (i == 2) ? osg::Vec4(0.150f, 0.115f, 0.095f, 1)
+                                           : osg::Vec4(0.160f, 0.153f, 0.145f, 1);
             B.quadSlab(roofCorner(-1, -1), roofCorner(1, -1), roofCorner(1, 1), roofCorner(-1, 1),
                        0.012f, tin, 2.0f, hwid * 2.0f, dhalf * 2.0f);
         }
@@ -515,6 +518,121 @@ namespace twBeach
         // ---- driftwood on the sand in front of the hut, where the title frame shows it
         driftwood(B, ground(71.6f, -61.6f), -0.75f, 3.4f, 0.17f, rng);
         driftwood(B, ground(58.2f, -57.9f), 0.35f, 1.9f, 0.10f, rng);
+
+        // ---- plaza fixtures (Village.js:246-261): two painted benches, the lamp post and two
+        // barrels around the market stall. The reference bake's 3.2 m footprint filter dropped
+        // the stall and these fixtures from the village mesh (the plaza read empty in the port,
+        // where the reference shows a bench and a lamp in front of the stall). The market stall
+        // itself is in village.inc (it needs the thatch material); the plaza lamp's light is
+        // already in local_lights.inc at the same spot.
+        {
+            struct BenchAt { float x, z, ry; unsigned color; };
+            const BenchAt benches[2] = { { 36.2f, -108.2f, 0.9f, 0x4f8fa0 },
+                                         { 45.8f, -108.6f, -0.85f, 0xb05a45 } };
+            // reference local (lx, up, lz) -> port world: x = -x_ref, y = z_ref (see twStall::matrix)
+            for (int i = 0; i < 2; ++i)
+            {
+                const BenchAt& b = benches[i];
+                const osg::Vec3 g = ground(b.x, b.z);
+                const float cy = std::cos(b.ry), sy = std::sin(b.ry);
+                const float pyaw = b.ry + 3.14159265f;   // port-frame yaw of the bench length axis
+                auto at = [&](float lx, float ly, float lz) {
+                    return osg::Vec3(-(b.x + lx * cy + lz * sy), b.z - lx * sy + lz * cy, g.z() + ly);
+                };
+                const osg::Vec4 paint = lin(b.color), leg = osg::Vec4(0.34f, 0.285f, 0.225f, 1);
+                const float len = 1.6f;
+                for (int k = 0; k < 3; ++k)   // seat slats
+                    B.boxYaw(at(0, 0.44f, -0.13f + k * 0.13f), osg::Vec3(len * 0.5f, 0.055f, 0.02f),
+                             pyaw, paint, 0.0f);
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    const float lx = sx * (len * 0.5f - 0.15f);
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        B.boxYaw(at(lx, 0.21f, sz * 0.13f), osg::Vec3(0.035f, 0.035f, 0.21f), pyaw,
+                                 leg, 1.0f);
+                    B.boxYaw(at(lx, 0.40f, 0.0f), osg::Vec3(0.03f, 0.2f, 0.025f), pyaw, leg, 2.0f);
+                    B.beam(at(lx, 0.42f, -0.2f), at(lx, 0.9f, -0.28f), 0.03f, 0.025f, leg, 0.0f);
+                }
+                B.boxYaw(at(0, 0.68f, -0.245f), osg::Vec3(len * 0.5f, 0.015f, 0.05f), pyaw, paint, 0.0f);
+                B.boxYaw(at(0, 0.84f, -0.27f), osg::Vec3(len * 0.5f, 0.015f, 0.05f), pyaw, paint, 0.0f);
+            }
+            // plaza lamp post (Village.js:252): ref (44.3, -106.2), arm yaw -2.4, 3.3 m
+            {
+                const osg::Vec3 g = ground(44.3f, -106.2f);
+                twProp::lampPost(B, g, -2.4f, 3.3f);
+            }
+            // two barrels by the market stall (Village.js:256)
+            {
+                static const float kBarrels[2][2] = { { 37.4f, -115.6f }, { 38.1f, -116.1f } };
+                for (int k = 0; k < 2; ++k)
+                {
+                    const osg::Vec3 g = ground(kBarrels[k][0], kBarrels[k][1]);
+                    const osg::Vec4 tn(0.88f + 0.12f * u(rng), 0.86f + 0.08f * u(rng),
+                                       0.82f + 0.10f * u(rng), 1);
+                    twProp::barrel(B, g + osg::Vec3(0, 0, -0.02f), -0.4f - 0.3f * k, tn);
+                }
+            }
+            // picket / rail fences (Village.js:402-413 fenceAt): the reference has a white picket
+            // fence at the left of house A's yard, a cream picket run right of C, and two rail
+            // fences along the upper path; the reference bake dropped them with the other
+            // footprints. Posts every ~2 m, two rails, and 14 cm pickets on the painted runs.
+            struct FenceRun { float pts[3][2]; int n; bool picket; unsigned tint; };
+            const FenceRun fences[4] = {
+                { { { 5.2f, -101.5f }, { 5.6f, -108.5f }, { 9.0f, -111.2f } }, 3, true, 0xf3efe6 },
+                { { { 21.5f, -124.0f }, { 23.6f, -131.5f }, { 22.8f, -135.5f } }, 3, false, 0 },
+                { { { 70.0f, -102.5f }, { 72.5f, -106.0f }, { 0.0f, 0.0f } }, 2, true, 0xe9dfc6 },
+                { { { 86.5f, -150.0f }, { 87.8f, -158.5f }, { 0.0f, 0.0f } }, 2, false, 0 },
+            };
+            for (int f = 0; f < 4; ++f)
+            {
+                const FenceRun& F = fences[f];
+                const osg::Vec4 tint = F.picket ? lin(F.tint) : osg::Vec4(1, 1, 1, 1);
+                const float seed = 0.37f + f * 0.21f;
+                for (int s = 0; s + 1 < F.n; ++s)
+                {
+                    const float x0 = F.pts[s][0], z0 = F.pts[s][1];
+                    const float x1 = F.pts[s + 1][0], z1 = F.pts[s + 1][1];
+                    const float L = std::sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
+                    const int n = std::max(1, (int)std::lround(L / 2.0f));
+                    const float ry = std::atan2(x1 - x0, z1 - z0);
+                    const float pyaw = ry + 1.5707963f;   // port yaw of a plank along the run
+                    for (int i = 0; i <= n; ++i)
+                    {
+                        if (s > 0 && i == 0) continue;
+                        const float t = (float)i / n;
+                        const float rx = x0 + (x1 - x0) * t, rz = z0 + (z1 - z0) * t;
+                        const osg::Vec3 g = ground(rx, rz);
+                        B.boxYaw(osg::Vec3(-rx, rz, g.z() + 0.42f), osg::Vec3(0.045f, 0.045f, 0.55f),
+                                 0.0f, tint, 0.0f);
+                    }
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const float ta = (float)i / n, tb = (float)(i + 1) / n;
+                        const float ax = x0 + (x1 - x0) * ta, az = z0 + (z1 - z0) * ta;
+                        const float bx = x0 + (x1 - x0) * tb, bz = z0 + (z1 - z0) * tb;
+                        const osg::Vec3 ga = ground(ax, az), gb = ground(bx, bz);
+                        const float rys[2] = { F.picket ? 0.25f : 0.35f, F.picket ? 0.70f : 0.78f };
+                        for (int r = 0; r < 2; ++r)
+                            B.beam(osg::Vec3(-ax, az, ga.z() + rys[r]),
+                                   osg::Vec3(-bx, bz, gb.z() + rys[r]), 0.03f, 0.08f, tint, 0.0f);
+                        if (F.picket)
+                        {
+                            const float L2 = std::sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+                            const int np = (int)std::floor(L2 / 0.14f);
+                            for (int k = 0; k < np; ++k)
+                            {
+                                const float tt = (k + 0.5f) / np;
+                                const float rx = ax + (bx - ax) * tt, rz = az + (bz - az) * tt;
+                                const float gz = ga.z() + (gb.z() - ga.z()) * tt;
+                                const float h = 0.9f + (float)((k * 7 + i * 3) % 5) * 0.012f;
+                                B.boxYaw(osg::Vec3(-rx, rz, gz + h * 0.5f - 0.05f),
+                                         osg::Vec3(0.0375f, 0.011f, h * 0.5f), pyaw, tint, 0.0f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -316,6 +316,258 @@ static osg::Vec4 vdata(int mat, const osg::Vec3& tint, const osg::Vec3& pos,
 }
 }  // namespace twVlgV
 
+// ------------------------------------------------------------------ plaza market stall (village4)
+// The reference's market stall (Buildings.js:1174 buildMarketStall, at ref x=40.2 z=-113.2,
+// yaw 0.05) is the one building the reference bake's 3.2 m footprint filter dropped from the
+// village mesh: in the reference frame it is the thatched hip roof in the middle of the plaza
+// in front of house A -- a prominent hole in the port's village view. It is rebuilt here with
+// the reference's dimensions (3.4 x 2.4 m, posts to g+2.55, hip thatch, counter with fish bowls
+// and a teal front panel) in the village material itself, so the roof is real thatch (mat 3)
+// and the timber is the reference wood material with real vdata. Positions map through the same
+// reference -> port transform as the other village geometry (x_p = -x_ref, y_p = z_ref, z_p = y_ref).
+namespace twVlgX
+{
+    static float lin(unsigned hex)
+    {
+        auto f = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+        return f((float)((hex >> 16) & 255) / 255.0f);
+    }
+    static osg::Vec4 lin4(unsigned hex)
+    {
+        auto f = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+        return osg::Vec4(f((float)((hex >> 16) & 255) / 255.0f), f((float)((hex >> 8) & 255) / 255.0f),
+                         f((float)(hex & 255) / 255.0f), 1.0f);
+    }
+
+    struct Buf
+    {
+        osg::ref_ptr<osg::Vec3Array> pos, nrm, uv;
+        osg::ref_ptr<osg::Vec4Array> col, dat;
+        osg::ref_ptr<osg::DrawElementsUInt> idx;
+        Buf()
+        {
+            pos = new osg::Vec3Array; nrm = new osg::Vec3Array; uv = new osg::Vec3Array;
+            col = new osg::Vec4Array; dat = new osg::Vec4Array;
+            idx = new osg::DrawElementsUInt(GL_TRIANGLES);
+        }
+        int v(const osg::Vec3& p, const osg::Vec3& n, const osg::Vec4& c, float u, float t, float mat,
+              const osg::Vec4& d)
+        {
+            const int i = (int)pos->size();
+            pos->push_back(p); nrm->push_back(n); col->push_back(c);
+            uv->push_back(osg::Vec3(u, t, mat)); dat->push_back(d);
+            return i;
+        }
+        void tri(int a, int b, int c) { idx->push_back(a); idx->push_back(b); idx->push_back(c); }
+        // quad with explicit UVs at the four corners (thatch: u up-slope, v along the eave)
+        void quad(const osg::Vec3& p0, const osg::Vec3& p1, const osg::Vec3& p2, const osg::Vec3& p3,
+                  const osg::Vec3& n, const osg::Vec4& c, float mat, const osg::Vec4& d,
+                  const osg::Vec2& t0, const osg::Vec2& t1, const osg::Vec2& t2, const osg::Vec2& t3)
+        {
+            const int a = v(p0, n, c, t0.x(), t0.y(), mat, d);
+            const int b = v(p1, n, c, t1.x(), t1.y(), mat, d);
+            const int e = v(p2, n, c, t2.x(), t2.y(), mat, d);
+            const int f = v(p3, n, c, t3.x(), t3.y(), mat, d);
+            tri(a, b, e); tri(a, e, f);
+        }
+        // quad with world-metre UVs (timber)
+        void quadW(const osg::Vec3& p0, const osg::Vec3& p1, const osg::Vec3& p2, const osg::Vec3& p3,
+                   const osg::Vec3& n, const osg::Vec4& c, float mat, const osg::Vec4& d)
+        {
+            quad(p0, p1, p2, p3, n, c, mat, d, osg::Vec2(p0.x(), p0.z()), osg::Vec2(p1.x(), p1.z()),
+                 osg::Vec2(p2.x(), p2.z()), osg::Vec2(p3.x(), p3.z()));
+        }
+        osg::Geometry* finish()
+        {
+            if (idx->empty()) return 0;
+            osg::Geometry* g = new osg::Geometry;
+            g->setUseDisplayList(false);
+            g->setUseVertexBufferObjects(true);
+            g->setVertexArray(pos.get());
+            g->setNormalArray(nrm.get(), osg::Array::BIND_PER_VERTEX);
+            g->setColorArray(col.get(), osg::Array::BIND_PER_VERTEX);
+            g->setTexCoordArray(0, uv.get());
+            g->setTexCoordArray(1, dat.get());
+            g->addPrimitiveSet(idx.get());
+            g->dirtyBound();
+            return g;
+        }
+    };
+
+    // axis-aligned box in the stall's reference local frame; W maps local -> port world, N maps a
+    // reference-space normal -> port normal. UVs are world metres (timber: grain/grime only).
+    template <typename WF, typename NF>
+    static void boxLocal(Buf& B, WF W, NF N, float lx, float ly, float lz, float hx, float hy, float hz,
+                         const osg::Vec4& c, float mat, const osg::Vec4& d)
+    {
+        const osg::Vec3 p[8] = {
+            W(lx - hx, ly - hy, lz - hz), W(lx + hx, ly - hy, lz - hz),
+            W(lx + hx, ly + hy, lz - hz), W(lx - hx, ly + hy, lz - hz),
+            W(lx - hx, ly - hy, lz + hz), W(lx + hx, ly - hy, lz + hz),
+            W(lx + hx, ly + hy, lz + hz), W(lx - hx, ly + hy, lz + hz)
+        };
+        B.quadW(p[0], p[1], p[2], p[3], N(0, 0, -1), c, mat, d);
+        B.quadW(p[5], p[4], p[7], p[6], N(0, 0, 1), c, mat, d);
+        B.quadW(p[4], p[0], p[3], p[7], N(-1, 0, 0), c, mat, d);
+        B.quadW(p[1], p[5], p[6], p[2], N(1, 0, 0), c, mat, d);
+        B.quadW(p[3], p[2], p[6], p[7], N(0, 1, 0), c, mat, d);
+        B.quadW(p[4], p[5], p[1], p[0], N(0, -1, 0), c, mat, d);
+    }
+
+    static osg::Geometry* marketStall()
+    {
+        const float X = 40.2f, Z = -113.2f, YAW = 0.05f;
+        const float cy = std::cos(YAW), sy = std::sin(YAW);
+        const float g0 = islandHeight(twWorldX(X), Z);
+        const osg::Vec3 base(-X, Z, g0);
+        // reference local (lx across, ly up, lz toward the customer) -> port world
+        auto W = [&](float lx, float ly, float lz) {
+            return osg::Vec3(base.x() - lx * cy - lz * sy, base.y() - lx * sy + lz * cy, base.z() + ly);
+        };
+        auto N = [&](float nx, float ny, float nz) { return osg::Vec3(-nx, nz, ny); };
+        Buf B;
+        const float w = 3.4f, d = 2.4f, top = 2.55f;
+
+        // 4 posts from g-0.4 to top (7-sided, 0.065 -> 0.075 r), reference wood raw timber
+        const osg::Vec4 postC(0.86f, 0.79f, 0.68f, 1);
+        const osg::Vec4 postD(0.31f, 0.0f, 0.0f, 0.82f);
+        auto cyl = [&](const osg::Vec3& a, const osg::Vec3& b, float ra, float rb, int segs,
+                       const osg::Vec4& c, float mat, const osg::Vec4& d)
+        {
+            osg::Vec3 ax = b - a; const float len = ax.length(); ax.normalize();
+            osg::Vec3 u = (std::fabs(ax.z()) < 0.9f) ? (ax ^ osg::Vec3(0, 0, 1)) : (ax ^ osg::Vec3(1, 0, 0));
+            u.normalize(); osg::Vec3 wv = ax ^ u; wv.normalize();
+            int prevB = -1, prevT = -1;
+            for (int i = 0; i <= segs; ++i)
+            {
+                const float an = (float)i / segs * 6.2831853f;
+                const osg::Vec3 dir = u * std::cos(an) + wv * std::sin(an);
+                const int iB = B.v(a + dir * ra, dir, c, 0.2f, 0.0f, mat, d);
+                const int iT = B.v(b + dir * rb, dir, c, 0.2f, len, mat, d);
+                if (i > 0) { B.tri(prevB, iB, iT); B.tri(prevB, iT, prevT); }
+                prevB = iB; prevT = iT;
+            }
+        };
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                cyl(W(sx * w * 0.5f, -0.4f, sz * d * 0.5f), W(sx * w * 0.5f, top, sz * d * 0.5f),
+                    0.065f, 0.075f, 7, postC, 0.0f, postD);
+
+        // two tie rods at the top, along x at the front and back posts
+        {
+            const osg::Vec4 rodC(0.74f, 0.66f, 0.54f, 1);
+            const osg::Vec4 rodD(0.53f, 0.0f, 0.0f, 0.86f);
+            for (int sz = -1; sz <= 1; sz += 2)
+                cyl(W(-w * 0.5f - 0.2f, top, sz * d * 0.5f), W(w * 0.5f + 0.2f, top, sz * d * 0.5f),
+                    0.06f, 0.06f, 6, rodC, 0.0f, rodD);
+        }
+
+        // hip thatch roof (Buildings.js:1201-1211): four slopes + ridge roll
+        {
+            const float ov = 0.5f, a = 0.62f, ta = std::tan(a);
+            const float XE = w * 0.5f + ov, ZE = d * 0.5f + ov, XR = (w - d) * 0.5f;
+            const float ye = top + 0.08f, yR = ye + ZE * ta;
+            const float sLen = std::sqrt(ZE * ZE + (yR - ye) * (yR - ye));
+            const osg::Vec4 thatchC(1, 1, 1, 1);
+            const osg::Vec4 thatchD(0.37f, 0.5f, 0.0f, 0.0f);
+            // front (+lz) and back (-lz): trapezoids from the eave to the ridge
+            B.quad(W(-XE, ye, ZE), W(XE, ye, ZE), W(XR, yR, 0), W(-XR, yR, 0), N(0, 0.814f, 0.581f),
+                   thatchC, 3.0f, thatchD, osg::Vec2(0, 0), osg::Vec2(0, 2 * XE), osg::Vec2(sLen, XE + XR),
+                   osg::Vec2(sLen, XE - XR));
+            B.quad(W(XE, ye, -ZE), W(-XE, ye, -ZE), W(-XR, yR, 0), W(XR, yR, 0), N(0, 0.814f, -0.581f),
+                   thatchC, 3.0f, thatchD, osg::Vec2(0, 0), osg::Vec2(0, 2 * XE), osg::Vec2(sLen, XE + XR),
+                   osg::Vec2(sLen, XE - XR));
+            // hip ends: right (+lx) and left (-lx), from the eave to the ridge
+            const float hLen = std::sqrt((XE - XR) * (XE - XR) + (yR - ye) * (yR - ye));
+            B.quad(W(XE, ye, ZE), W(XE, ye, -ZE), W(XR, yR, 0), W(XR, yR, 0), N(0.581f, 0.814f, 0),
+                   thatchC, 3.0f, thatchD, osg::Vec2(0, 0), osg::Vec2(0, 2 * ZE), osg::Vec2(hLen, ZE),
+                   osg::Vec2(hLen, ZE));
+            B.quad(W(-XE, ye, -ZE), W(-XE, ye, ZE), W(-XR, yR, 0), W(-XR, yR, 0), N(-0.581f, 0.814f, 0),
+                   thatchC, 3.0f, thatchD, osg::Vec2(0, 0), osg::Vec2(0, 2 * ZE), osg::Vec2(hLen, ZE),
+                   osg::Vec2(hLen, ZE));
+            // ridge roll
+            const osg::Vec4 ridgeD(0.71f, 0.7f, 0.0f, 0.0f);
+            cyl(W(-XR - 0.05f, yR - 0.04f, 0), W(XR + 0.05f, yR - 0.04f, 0), 0.15f, 0.15f, 7,
+                thatchC, 3.0f, ridgeD);
+        }
+
+        // counter: four planks over four legs, teal front panel, three fish bowls
+        {
+            const osg::Vec4 plankC(0.60f, 0.52f, 0.40f, 1), plankD(0.17f, 0.0f, 0.0f, 0.75f);
+            const osg::Vec4 legC(0.52f, 0.45f, 0.34f, 1), legD(0.43f, 0.0f, 0.0f, 0.8f);
+            for (int i = 0; i < 4; ++i)
+                boxLocal(B, W, N, 0, 0.92f, d * 0.5f - 0.55f + i * 0.13f - 0.2f, (w - 0.2f) * 0.5f,
+                         0.0225f, 0.06f, plankC, 0.0f, plankD);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = 0; sz < 2; ++sz)
+                {
+                    const float lz = d * 0.5f - (sz ? 0.3f : 0.85f);
+                    boxLocal(B, W, N, sx * (w * 0.5f - 0.25f), 0.45f, lz, 0.035f, 0.45f, 0.035f,
+                             legC, 1.0f, legD);
+                }
+            // teal front panel (poly 0x5aa7a0, paint 0.55, vertical T&G 3, weather 0.7)
+            boxLocal(B, W, N, 0, 0.5f, d * 0.5f - 0.26f, (w - 0.3f) * 0.5f, 0.3f, 0.015f,
+                     lin4(0x5aa7a0), 0.0f, osg::Vec4(0.23f, 0.55f, 3.0f, 0.7f));
+        }
+        // fish bowls: two on crushed ice, one on banana leaves; a few fish on each
+        {
+            const float bz = d * 0.5f - 0.58f, by = 0.94f;
+            const float bxs[3] = { -1.05f, 0.0f, 1.05f };
+            const bool ice[3] = { true, false, true };
+            const osg::Vec4 bowlC = lin4(0xc9a66a);
+            const osg::Vec4 bowlD(0.61f, 0.2f, 0.0f, 0.5f);
+            const osg::Vec4 iceC(0.74f, 0.80f, 0.84f, 1), leafC(0.20f, 0.36f, 0.13f, 1);
+            for (int b = 0; b < 3; ++b)
+            {
+                const float bx = bxs[b];
+                const int seg = 12;
+                // outer cone
+                for (int i = 0; i < seg; ++i)
+                {
+                    const float a0 = (float)i / seg * 6.2831853f, a1 = (float)(i + 1) / seg * 6.2831853f;
+                    const osg::Vec3 o0 = W(bx + std::cos(a0) * 0.21f, by, bz + std::sin(a0) * 0.21f);
+                    const osg::Vec3 o1 = W(bx + std::cos(a1) * 0.21f, by, bz + std::sin(a1) * 0.21f);
+                    const osg::Vec3 t0 = W(bx + std::cos(a0) * 0.315f, by + 0.17f, bz + std::sin(a0) * 0.315f);
+                    const osg::Vec3 t1 = W(bx + std::cos(a1) * 0.315f, by + 0.17f, bz + std::sin(a1) * 0.315f);
+                    const osg::Vec3 n0 = N(std::cos(a0) * 0.8f, 0.45f, std::sin(a0) * 0.8f);
+                    const osg::Vec3 n1 = N(std::cos(a1) * 0.8f, 0.45f, std::sin(a1) * 0.8f);
+                    const int i0 = B.v(o0, n0, bowlC, 0.1f, 0.0f, 0.0f, bowlD);
+                    const int i1 = B.v(o1, n1, bowlC, 0.3f, 0.0f, 0.0f, bowlD);
+                    const int i2 = B.v(t1, n1, bowlC, 0.3f, 0.17f, 0.0f, bowlD);
+                    const int i3 = B.v(t0, n0, bowlC, 0.1f, 0.17f, 0.0f, bowlD);
+                    B.tri(i0, i1, i2); B.tri(i0, i2, i3);
+                }
+                // contents: ice or leaves, flush with the rim
+                const osg::Vec4& bedC = ice[b] ? iceC : leafC;
+                const float br = 0.27f, bTop = by + 0.145f;
+                for (int i = 0; i < seg; ++i)
+                {
+                    const float a0 = (float)i / seg * 6.2831853f, a1 = (float)(i + 1) / seg * 6.2831853f;
+                    const int c = B.v(W(bx, bTop, bz), N(0, 1, 0), bedC, 0.2f, 0.2f, 0.0f,
+                                      osg::Vec4(0.5f, 0.0f, 0.0f, 0.7f));
+                    const int i0 = B.v(W(bx + std::cos(a0) * br, bTop, bz + std::sin(a0) * br), N(0, 1, 0),
+                                       bedC, 0.3f, 0.3f, 0.0f, osg::Vec4(0.5f, 0.0f, 0.0f, 0.7f));
+                    const int i1 = B.v(W(bx + std::cos(a1) * br, bTop, bz + std::sin(a1) * br), N(0, 1, 0),
+                                       bedC, 0.3f, 0.3f, 0.0f, osg::Vec4(0.5f, 0.0f, 0.0f, 0.7f));
+                    B.tri(c, i0, i1);
+                }
+                // fish: short tapered boxes lying on the bed, alternating along the bowl
+                const unsigned sp[5] = { 0xb03424, 0xc9a43a, 0x4f8a5e, 0x8c8c80, 0xa4b0b8 };
+                const float off[4][3] = { { -0.10f, 0.012f, -0.05f }, { 0.09f, 0.020f, 0.04f },
+                                          { -0.02f, 0.028f, 0.09f }, { 0.03f, 0.040f, -0.08f } };
+                for (int k = 0; k < 4; ++k)
+                {
+                    const osg::Vec4 fc = lin4(sp[(k + b * 2) % 5]);
+                    const osg::Vec4 fd(0.13f + 0.07f * k, 0.0f, 0.0f, 0.35f);
+                    boxLocal(B, W, N, bx + off[k][0], bTop + off[k][1], bz + off[k][2], 0.17f, 0.028f,
+                             0.045f, fc, 0.0f, fd);
+                }
+            }
+        }
+        return B.finish();
+    }
+}  // namespace twVlgX
+
 static osg::Node* twVillageCreate(const std::string& path)
 {
     FILE* fp = fopen(path.c_str(), "rb");
@@ -455,6 +707,16 @@ static osg::Node* twVillageCreate(const std::string& path)
         g_villageStats.verts += (int)c.vCount;
         g_villageStats.tris += (int)c.idxCount / 3;
         g_villageStats.chunks++;
+    }
+
+    // village4: the plaza market stall (thatch + wood) that the reference bake's footprint filter
+    // dropped; same group StateSet, so it shades with the village material and its real thatch map.
+    if (osg::Geometry* stallGeom = twVlgX::marketStall())
+    {
+        osg::ref_ptr<osg::Geode> geode = new osg::Geode;
+        geode->setName("village_market_stall");
+        geode->addDrawable(stallGeom);
+        group->addChild(geode.get());
     }
 
     // The village maps are loaded in main's asset block; if this is called without it (or the drop

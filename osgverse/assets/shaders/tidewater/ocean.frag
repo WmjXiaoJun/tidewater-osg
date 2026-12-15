@@ -356,9 +356,9 @@ void main()
     {
         const vec2 wdir = vec2(0.9063, 0.4226);
         // offset = windDir * windSpeed * 0.7 * time (SeaDetail.js:89)
-        vec2 p = vLagXZ - wdir * (twWindSpeed * 0.7 * time);
+        vec2 p = vLagXZ - wdir * (twWindSpeed * 0.7 * twOceanTime);
         float g1 = twFbm(p * (4.0 / 620.0) + vec2(3.7, 9.1), 4);
-        float g2 = twFbm(p * (5.0 / 230.0) + vec2(11.7, 5.3) + vec2(time * 0.0009, 0.37), 4);
+        float g2 = twFbm(p * (5.0 / 230.0) + vec2(11.7, 5.3) + vec2(twOceanTime * 0.0009, 0.37), 4);
         float gustRaw = g1 * 0.62 + g2 * 0.38;
         gust = clamp((gustRaw - 0.5) * 2.4 + 0.5, 0.0, 1.0);
 
@@ -485,15 +485,19 @@ void main()
     // front -- so there is no second depth gate here. The old smoothstep(6, 2, depth) cut the
     // whitewater off the outer half of the surf zone and left a thin line at the shorebreak.)
     // (oceanShoreFoamAt: the reference's terrain-sampled shoreBreakDepth; see its comment.)
+    // Shore3 A/B: passing the mean-sea-level depth (-seaFloor) here instead of the tide depth was
+    // tested (the reference's envelope runs off at the waterline and is negative on the sheet):
+    // 1280 swash RMSE 18.86 -> 19.82, i.e. slightly worse -- the extra whitewater at the waterline
+    // landed on the mirror band. The original depth + gate is kept; the thick band comes from the
+    // shore-phase alignment (TW_OCEAN_OFF) and the reference foam weights.
     float shoreFoam = oceanShoreFoamAt(vWorld.xy, depth, vBeachSlope);
     shoreFoam *= smoothstep(0.12, 0.5, depth);
     // the bead and trail of foam riding the swash edge
     float bead = smoothstep(0.0, 0.05, thickness) * smoothstep(0.6, 0.12, thickness);
     float trail = smoothstep(0.0, 0.25, thickness) * smoothstep(2.2, 0.3, thickness);
     float edgeFoam = (bead * 0.18 + trail * 0.04) * smoothstep(0.0, 0.18, thickness);
-    // P8: the swash front's own foam line (ShoreWaves.swashFoam). The sheet is a few centimetres
-    // thick, so the thickness-keyed bead above is ~0 exactly where the edge is; the analytic front
-    // distance is what actually knows where the water ends.
+    // P8: the swash front's own foam line (ShoreWaves.swashFoam). Kept at 0.9 (x0.55 coverage
+    // weight): a stronger weight painted the whole sheet through the near-branch below.
     float swEdge = twSwashEdgeFoam(vWorld.xy, seaFloor) * ((twP8Foam > 0.5) ? 1.0 : 0.0);
     edgeFoam = max(edgeFoam, swEdge * 0.9);
     // --- WaterSurface.fragment + WaterMaterial.js:275-280: the coverage sum ------------------
@@ -543,18 +547,24 @@ void main()
     // (The reference's separate 512^2 strand-distance lace is not ported; its role -- a field that
     // is 0 on a strand and 1 in a hole -- is played by 1 - atlas density, with the same
     // threshold -> lace -> far-average structure and the reference's weights.)
-    // M1 DEFAULT OFF: the reference's SurfFoam near-branch replaces the coverage lace with
-    // `average = max(..., wwRaw*0.95)` across the whole 0-7 m depth band. With this port's
-    // world-point shoreFoam (0.5-0.8 over the 1-3 m shelf) and the 2 s ShoreSim, that branch
-    // painted the entire shallow shelf as one connected white sheet in aerial/beach (no Shoresim
-    // -> simInside=0 -> surf=0 -> clean turquoise: TW_NOSHORESIM=1). Until the surf-zone
-    // coverage/foam amount is calibrated, the default is the coverage lace everywhere (old,
-    // known-good look) + the terrain-sampled whitewater in coverage; only the true breaking
-    // whitewater in the swash/roller is kept by the edge/coverage terms. To re-enable the
-    // reference near-branch, restore `smoothstep(7.0, 3.0, depth) * simInside` here (and check
-    // aerial: it needs a lower shoreFoam/ww weight or the reference's 768^2 steady ShoreSim).
-    float surf = 0.0;
+    // Shore3: the reference's SurfFoam near-branch (SurfFoam.js:348-436) is the thick, opaque,
+    // boiling whitewater band: `opacity = mix(coverage_lace, max(lace, whitewater), surf)` with
+    // whitewater = (ww*0.25 + wwEdge*0.75)*(...) and ww = sat(fresh*1.4). It was disabled because
+    // the port's world-point shoreFoam is broad over the 1-3 m shelf and with the 2 s ShoreSim the
+    // whole shelf turned into one white sheet. It is re-enabled here GATED on the whitewater
+    // itself: `surf` needs both the shallow band (smoothstep(7,3,depth)) and a real roller / swash
+    // edge (smoothstep(0.10, 0.42, wwRaw)), so only the breaker band becomes opaque white and
+    // the clear shelf / swash mirror stay on the coverage-lace path. A/B: TW_P8_FOAM=0 removes
+    // the swash bead, shoreFoam is not switchable at runtime (oceanShoreFoamAt).
     float wwRaw = clamp((shoreFoam + edgeFoam) * 1.4, 0.0, 1.0);
+    // Shore3 A/B: the reference SurfFoam near-branch (SurfFoam.js:348-436) was tested twice:
+    //  - ungated + whitewater-depth foam: the whole surf band + sheet went solid white, swash
+    //    RMSE 20.3 -> 30.9, water 43.9 -> 48.4 (regression);
+    //  - gated to wwRaw > 0.45..0.72: foam band 214 vs ref 196, all 19.29 vs 19.00 (regression).
+    // The coverage-lace path + the shore-phase alignment (TW_OCEAN_OFF) already puts a solid
+    // white band at the reference's row with the right brightness (190-197 vs ref 189-196), so
+    // the near-branch stays off. TW_P8_FOAM=0 / TW_BRK_DEBUG remain as the A/B switches.
+    float surf = 0.0;
     float ww = 0.0;
     if (surf > 0.001)
     {
@@ -960,7 +970,10 @@ void main()
         // A film a few centimetres thick over bright sand is not dark water: the light that enters
         // it scatters straight back out of the wetted grains. Without this lift the sheet reads as a
         // grey lid over the beach instead of as the bright mirror the reference has there.
-        color += skyIrradiance * 0.05 * sheetW;
+        // Shore3: 0.05 -> 0.02. The 0.05 lift was calibrated while the film was mostly invisible;
+        // over the now-continuous mirror band it pushed the wet film to ~190 where ref-beach reads
+        // 175-180 (neutral grey-blue).
+        color += skyIrradiance * 0.02 * sheetW;
 
         // Caustic light bouncing back out of the shallow bed.
         if (depth < 3.0)

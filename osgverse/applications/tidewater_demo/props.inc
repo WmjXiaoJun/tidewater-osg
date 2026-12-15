@@ -939,6 +939,9 @@ static osg::Node* buildFishStand()
     osg::ref_ptr<osg::Geode> geode = new osg::Geode;
     geode->setName("Tidewater_FishStand");
     geode->addDrawable(geom);
+    // wood.frag's stall-only local occlusion / roof rib pitch (0 on every other wood.frag group).
+    osg::StateSet* ss = geode->getOrCreateStateSet();
+    ss->addUniform(new osg::Uniform("twStall", 1.0f));
     return geode.release();
 }
 

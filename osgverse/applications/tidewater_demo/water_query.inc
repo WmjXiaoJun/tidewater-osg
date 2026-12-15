@@ -42,6 +42,9 @@ static const float SHORE_OVERSHOOT = 1.2f;
 // The frame the query is evaluated at. Set by setFrame() right after updateFftOcean(), so the CPU
 // samples the same arrays/phase the GPU texture holds for this frame.
 static float g_time = 0.0f;
+// The shore wave phase clock: g_time + the ocean clock offset (TW_OCEAN_OFF), matching
+// shaderlib.inc twShorePhase. The swash timing (runupAt) keeps g_time.
+static float g_waveTime = 0.0f;
 static float g_level = 0.0f;
 static osg::Texture2D* g_heightTex = 0;      // R32F bathymetry, the HeightMap sampler
 static const float* g_heightPtr = 0;         // its CPU copy (same values, same filtering)
@@ -204,7 +207,7 @@ static void shoreDispAt(float x, float y, float depth, float groundH, float beac
               sp->beachSlope = beachSlope; sp->env = 0.0f; }
     float env = smoothstepf(26.0f, 13.0f, depth) * smoothstepf(-0.25f, 0.05f, depth);
     if (env <= 0.0f) return;
-    const Phase4 ph = phaseAt4(x, y, g_time);
+    const Phase4 ph = phaseAt4(x, y, g_waveTime);
     env *= std::min(std::max(ph.exposure * 1.4f, 0.0f), 1.0f);
     if (env <= 0.0f) return;
 
@@ -255,20 +258,19 @@ static Runup runupAt(float tShore, float exposure, float along, float groundH)
     return r;
 }
 
-// shaderlib.inc twSwashLevel, the height of the run-up sheet at a fixed world point.
+// shaderlib.inc twSwashSheetLevel: the absolute level of the run-up sheet where it covers the
+// point (ground + film thickness), -1e4 where it does not. The water mesh takes a smooth max of
+// this and the wave height (WaterSurface.js:198-209); the CPU mirror does the same in partsAtLag.
 static float swashLevelAt(const Phase4& ph, float groundH)
 {
-    const float depth = g_level - groundH;
-    if (depth > 0.6f) return g_level;
     const Runup r = runupAt(ph.tshore, ph.exposure, ph.along, groundH);
     const float front = r.Rt - r.inland;
-    if (front <= 0.0f) return g_level;
+    if (front <= 0.0f) return -1e4f;
     const float fm = front + SHORE_OVERSHOOT;
     const float thick = std::min(std::max(std::min(fm * 0.3f,
                                    std::max(fm - 0.1f, 0.0f) * (SHORE_SLOPE * 0.22f) + 0.03f),
                                    -0.1f), 0.12f);
-    const float wSheet = smoothstepf(0.35f, 0.05f, depth);
-    return g_level + (groundH + std::max(thick, 0.02f) - g_level) * wSheet;
+    return groundH + std::max(thick, 0.02f);
 }
 
 // ------------------------------------------------------------------ the surface at (x, z)
@@ -278,7 +280,7 @@ static float swashLevelAt(const Phase4& ph, float groundH)
 // The pieces of one (frozen) evaluation, kept so the probe can bisect a CPU/GPU disagreement.
 struct SurfaceParts
 {
-    float floorH, depthW, fft[3], shoal, hGeom, shore[3], swash, weight, height;
+    float floorH, depthW, fft[3], shoal, hGeom, shore[3], swash, weight, hmx, height;
     ShoreParts dbg;
 };
 static SurfaceParts partsAtLag(float lx, float ly)
@@ -294,14 +296,18 @@ static SurfaceParts partsAtLag(float lx, float ly)
     const float gl = std::sqrt((hr - hl) * (hr - hl) + (hu - hd) * (hu - hd));
     const float beachSlope = gl / 6.0f;
     shoreDispAt(lx, ly, p.depthW, p.floorH, beachSlope, p.shore, &p.dbg);
-    p.swash = g_level;
+    p.swash = -1e4f;
     p.weight = 1.0f - smoothstepf(0.0f, 7.0f, p.depthW);
+    p.hmx = 0.0f;
+    const float yW = p.hGeom + p.shore[2];
     if (p.weight > 0.0f)
     {
-        const Phase4 ph = phaseAt4(lx, ly, g_time);
+        const Phase4 ph = phaseAt4(lx, ly, g_waveTime);
         p.swash = swashLevelAt(ph, p.floorH);
+        const float k = 0.04f;
+        p.hmx = std::min(std::max((p.swash - yW) / k * 0.5f + 0.5f, 0.0f), 1.0f) * p.weight;
     }
-    p.height = p.hGeom + p.shore[2] + p.swash * p.weight;
+    p.height = (yW + (p.swash - yW) * p.hmx) + p.hmx * (1.0f - p.hmx) * 0.04f;
     return p;
 }
 
@@ -309,8 +315,8 @@ static inline void surfaceAtLag(float lx, float ly, float& ox, float& oy, float&
                                 float& floorH, float& depthW)
 {
     const SurfaceParts p = partsAtLag(lx, ly);
-    ox = p.fft[0] * p.shoal + p.shore[0];
-    oy = p.fft[1] * p.shoal + p.shore[1];
+    ox = (p.fft[0] * p.shoal + p.shore[0]) * (1.0f - p.hmx);
+    oy = (p.fft[1] * p.shoal + p.shore[1]) * (1.0f - p.hmx);
     height = p.height;
     floorH = p.floorH;
     depthW = p.depthW;
@@ -358,6 +364,7 @@ static osg::Vec3 normalAt(float x, float y)
 static void setFrame(float time, float level)
 {
     g_time = time;
+    g_waveTime = time + tw_tune::g_v.shoreOff;
     g_level = level;
     if (!g_heightTex) g_heightTex = g_heightMapTex.get();
     if (g_heightTex && g_heightTex->getImage() && !g_heightPtr)
@@ -766,7 +773,7 @@ static void probeTick(int frame)
         }
         else if (g_probe.raw == 2)
         {
-            const Phase4 ph = phaseAt4(g_probe.pts[i].x(), g_probe.pts[i].y(), g_time);
+            const Phase4 ph = phaseAt4(g_probe.pts[i].x(), g_probe.pts[i].y(), g_waveTime);
             c.height = ph.s; c.floor = ph.tshore;
             cn.set(ph.along, ph.exposure, 0.0f);
         }

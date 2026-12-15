@@ -41,7 +41,12 @@ void main()
     }
     else
     {
-        vec4 paint = texture(signAtlas, vUv.xy);
+        // The reference samples the sign/chalk/dial atlas with explicit zero gradients
+        // (StallKit.js: textureSampleGrad( skSigns, smpLinearClamp, uv2, 0, ... )), so the
+        // hand-painted lettering never mips down into the green ground coat at 10 px tall. A
+        // plain texture() here mip-averaged the thin cream strokes with the dark board and the
+        // "JOE'S FRESH FISH" legend read as dark green smudge; LOD 0 keeps it legible.
+        vec4 paint = textureLod(signAtlas, vUv.xy, 0.0);
         paint.rgb = twPropSrgbToLinear(paint.rgb);
         if (vUv.z < K_SIGN + 0.5)
         {
@@ -50,8 +55,8 @@ void main()
             float wear = twFbm(vUv.xy * 90.0, 3);
             float chips = smoothstep(0.66, 0.78, wear);
             vec3 ground = vec3(0.030, 0.062, 0.068) * mix(0.8, 1.15, wear);
-            float letters = paint.a * (1.0 - chips * 0.8);
-            albedo = mix(ground, paint.rgb * 0.82, letters);
+            float letters = paint.a * (1.0 - chips * 0.8) * mix(0.82, 1.0, twNoise(vUv.xy * 400.0));
+            albedo = mix(ground, paint.rgb * 0.86, letters);
             rough = 0.62;
         }
         else if (vUv.z < K_CHALK + 0.5)

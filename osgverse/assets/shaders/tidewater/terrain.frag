@@ -26,6 +26,7 @@ uniform vec4 twBedMaskMap;
 uniform float twSeabed;          // TW_SEABED: 1 = per-pixel seabed (default), 0 = old vertex bed
 uniform vec4 twWind;             // xy = wind direction (unit), z = strength
 uniform float twTerrainDebug;    // 0 off; 1 = sim wetness / residue / swash bead
+uniform float twWetDim;          // Wave 12: 1.0 by day, 0.45 from 18:00 (dim wet mirror/albedo at low sun)
 // P11 water optics (shared with the ocean and the post pass, see applyCommonUniforms())
 uniform vec3 waterAbsorption;    // 1/m
 uniform vec3 waterScattering;    // 1/m
@@ -219,8 +220,16 @@ void main()
     sandC *= vec3(1.055, 1.040, 1.012);
     // Terrain.js:564-590: wet sand is darker in albedo (wetDarken 0.58, saturation 1.15, a cool
     // (0.97, 0.98, 1.0) tint) and the draining film rills modulate it by +-12.5 %.
-    vec3 wetC = mix(vec3(twTerrainLuma(sandC)), sandC, 1.15) * 0.58 * vec3(0.97, 0.98, 1.0)
-              * ((rill - 0.5) * 0.25 * rillK + 1.0);
+    // Shore3: 0.58 -> 0.53. The reference's wetDarken 0.58 is kept as the base, but the port's wet
+    // sand is seen through the now-continuous swash film (scene copy -> film -> eye) and rendered
+    // ~+12 sRGB brighter/warmer than ref-beach's neutral 175-180 wet band; 0.53 puts the exposed
+    // wet edge and the film-refracted sand at the reference level.
+    // Evening/night: the wider swash film over-brightened the low-sun foreground; deepen the wet
+    // albedo a little and damp the sky mirror (twWetDim 1.0 day -> 0.45 from 18:00; 16.2 h unchanged).
+    float wetNight = 1.0 - twWetDim;
+    vec3 wetC = mix(vec3(twTerrainLuma(sandC)), sandC, 1.15) * 0.53 * vec3(0.97, 0.98, 1.0)
+              * (1.0 - 0.24 * wetNight)
+              * ((rill - 0.5) * 0.15 * rillK + 1.0);
     sandC = mix(sandC, wetC, wetK);
 
     // Swash marks: thin wavy lines of lighter grit left at the limits of earlier uprushes
@@ -403,8 +412,13 @@ void main()
     // old second noise here varied along the shore normal with a 1.8 m lattice, which read as
     // regular brown bands parallel to the waterline from the swashAbove camera -- replaced by a
     // single fall-line streak term at half the old amplitude.
+    // Shore3: the fall-line streak term is kept very light. It is NOT in the reference's terrain
+    // shader and at +-20 % over the whole wetK (= max(wet, damp)) band it was painting the dry
+    // sand with radial fan stripes converging on the beach vanishing point (the user's "放射状扇形
+    // 沙纹"). The reference confines its rill to the draining film (rillK gated on wet, 12.5 %);
+    // the damp band beyond the swash front is left smooth.
     float drain = twNoise(vec2(vWorld.x * 3.3, vWorld.y * 0.31));
-    float drainK = 1.0 + (drain - 0.5) * 0.20 * wetK * swashOnly;
+    float drainK = 1.0 + (drain - 0.5) * 0.05 * wetK * swashOnly;
     base *= drainK;
     // Wet sand is darker but glossier, and holds a thin film right at the edge.
     float film = smoothstep(0.10, -0.02, aboveWater) * smoothstep(-0.25, 0.0, aboveWater);
@@ -526,7 +540,7 @@ void main()
     vec3 R = reflect(-V, N);
     vec3 skyRefl = twSkyDome(normalize(vec3(R.x, R.y, max(R.z, 0.02))));
     float Fw = (0.02 + 0.98 * pow(1.0 - NdV, 5.0)) * mix(1.0, 0.62, wetRough);
-    color += skyRefl * Fw * wetK * 0.70 * mix(1.0, drainK, 0.85) * swashOnly;
+    color += skyRefl * Fw * wetK * 0.70 * mix(1.0, drainK, 0.85) * swashOnly * twWetDim;
     {
         float a2r = wetRough * wetRough;
         float NdH = max(dot(N, H), 0.0);

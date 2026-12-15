@@ -151,6 +151,15 @@ vec3 vlgShade(VlgSurface s, vec3 N, vec3 V)
 
     // sun: shadowed by the cascade map (no cloud deck on direct light, as in wood.frag/terrain.frag)
     float sh = sampleShadow(vWorld, N, ndl);
+    // Local ambient occlusion for the forward-shaded village (the shared lighting has no SSAO
+    // here): a vertical face that faces the sun but sits in its shadow -- a porch back wall, the
+    // wall under a deep eave, the inside of the market stall -- has its sky view blocked by the
+    // same roof the sun shadow comes from. The reference's porch interior reads ~0.31 sRGB vs the
+    // port's 0.42; its warm ground bounce is what the reference's roof blocks. Dim the sky fill a
+    // little and the ground bounce hard on those faces only, so open-shade walls (S3's back side,
+    // hill-shaded ground) keep their calibrated fill.
+    float sideV = 1.0 - smoothstep(0.55, 0.90, abs(N.z));
+    float occl = sideV * smoothstep(0.10, 0.24, ndl) * (1.0 - smoothstep(0.15, 0.60, sh));
     vec3 lightColor = sunColor * sh;
     vec3 irradiance = lightColor * ndl;
     vec3 color = irradiance * diffuseColor * TW_INV_PI;
@@ -174,9 +183,9 @@ vec3 vlgShade(VlgSurface s, vec3 N, vec3 V)
     vec3 diffuseMS = diffuseColor * (1.0 - max(max(totalScatter.r, totalScatter.g), totalScatter.b));
 
     // indirect: environment diffuse + ground bounce (the reference's hookBounce * diffuseColor)
-    vec3 bounce = twGroundBounce(N) * twCloudShadow(vWorld);
-    vec3 indirectDiffuse = diffuseMS * twSkyAmbient(N) + bounce * diffuseColor;
-    vec3 indirectSpecular = radiance * single + fms * ems * envIrr * TW_INV_PI;
+    vec3 bounce = twGroundBounce(N) * twCloudShadow(vWorld) * mix(1.0, 0.10, occl);
+    vec3 indirectDiffuse = diffuseMS * twSkyAmbient(N) * mix(1.0, 0.82, occl) + bounce * diffuseColor;
+    vec3 indirectSpecular = (radiance * single + fms * ems * envIrr * TW_INV_PI) * mix(1.0, 0.7, occl);
 
     // ambient occlusion: diffuse uses ao, specular uses the Lagarde specular occlusion
     float specAO = clamp(pow(nv + s.ao, exp2(-16.0 * rough - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
@@ -284,17 +293,33 @@ void vlgWood(out VlgSurface s, vec3 Ng, vec2 uv0, vec4 data)
     vec4 P = texture(vlgPaintN, g * vec2(1.0, 2.0) + off * 3.7);
 
     float fade = clamp(Gm.a * 0.55 + wW * 0.25 + macroV * 0.2, 0.0, 1.0);
-    // chalking keeps the paint's hue (the neutral-grey mix turned the yellow walls green and the
-    // warm whites cold); it only milks and lifts the tone
-    vec3 chalk = aTint * 0.74 + vec3(0.15, 0.145, 0.135);
+    // white / cream paints: the reference's neutral chalk (pale, slightly blue); saturated
+    // mid-tone paints (the yellow walls): the hue-preserving chalk, because the neutral mix
+    // turned them green/desaturated under the blue sky fill.
+    // low-chroma bright tints only: cream/white walls, not the turquoise/teal mid-row houses
+    float chroma = max(max(aTint.r, aTint.g), aTint.b) - min(min(aTint.r, aTint.g), aTint.b);
+    float bright = smoothstep(0.55, 0.85, vlgLuminance(aTint)) * (1.0 - smoothstep(0.28, 0.42, chroma));
+    vec3 chalk = mix(aTint * 0.74 + vec3(0.15, 0.145, 0.135),
+                     aTint * 0.64 + vec3(0.27, 0.265, 0.25), bright);
     // bright paints (white trim, cream siding) never stay white out here: dusty, yellowed, grey
     vec3 aged = mix(aTint, aTint * vec3(0.95, 0.92, 0.86),
                     smoothstep(0.45, 0.8, vlgLuminance(aTint)) * (0.6 + Gm.a * 0.4));
     // every painted board gets its own tone/piece of the paint film, like the raw planking does;
     // this is what makes the clapboard rows read at distance instead of one flat wall of colour
     float boardPaint = (vlgHash21(pieceSeed, 5.7) - 0.5) * 0.14;
-    vec3 paintCol = mix(aged, chalk, fade * 0.36) * ((P.b - 0.5) * 0.16 + 1.0)
+    vec3 paintCol = mix(aged, chalk, fade * mix(0.36, 0.5, bright)) * ((P.b - 0.5) * 0.16 + 1.0)
                   * (1.0 + boardPaint) * vec3(1.035, 1.0, 0.945);
+    // The big cream house (C) is the reference's brightest wall but the port's grazing-sun front
+    // sits in a broad tree shadow the reference does not have there; lift the bright lap-siding
+    // paint (~+0.09 sRGB in the C wall patch) while leaving the white trim (pattern 0, already
+    // matched at 0.76 vs 0.74) and the gable (pattern 2, matched) alone.
+    paintCol *= 1.0 + 0.36 * bright * mLap;
+    // Yellow walls: under the blue sky fill their G/B run a little high (G +0.03); pull those two
+    // channels back on the warm-yellow hue only so coral/pink/turquoise walls keep their match.
+    float yel = smoothstep(0.30, 0.40, aTint.g - aTint.b)
+              * smoothstep(0.12, 0.20, aTint.r - aTint.g) * (1.0 - smoothstep(0.30, 0.40, aTint.r - aTint.g));
+    paintCol.g *= 1.0 - 0.075 * yel;
+    paintCol.b *= 1.0 - 0.065 * yel;
 
     // ---- siding / plank patterns (shading and slope in mesh space)
     float fvLap = fract(uvS.y / 0.2);
@@ -440,30 +465,40 @@ void vlgRoofMetal(out VlgSurface s, vec3 Ng, vec2 uvm, vec4 data)
     vec4 N = texture(vlgRoofN, tuv);
     vec4 macroV = texture(vlgRoofA, tuv * vec2(0.13, 0.09) + vec2(seed, seed * 1.7));
 
+    // The water tanks are cylinders of the same material (Props.js:855 waterTank): their UVs run
+    // around the circumference in u, so the roof's eave band / sheet seams / macro rust blooms do
+    // not apply and turned half of C's dark galvanised tank rust-brown in the village view. Keep
+    // the tank as dark ribbed galvanised iron with only a little rust at the top.
+    float cyl = 1.0 - smoothstep(0.30, 0.60, abs(Ng.z));
     // the eave rust band reaches further up the slope than the reference's 0.9 m so it survives the
     // 0.8 internal resolution (the whole lean-to roof is only ~16 px tall in the village view)
-    float eave = 1.0 - smoothstep(0.0, 1.25, uvm.x);
-    float replaced = step(0.86, sheetR);
+    float eave = 1.0 - smoothstep(0.0, mix(1.25, 0.55, cyl), uvm.x);
+    float replaced = step(0.86, sheetR) * (1.0 - cyl);
     float rustIn = clamp(rustAmt + 0.15 + replaced * 0.2 + (macroV.r - 0.4) * 0.5, 0.0, 1.0);
     // rust channel quantiles: 50% 0.25, 70% 0.31, 90% 0.42 -> rust 0.4 ~10%, 0.6 ~25%, 0.8 ~45%
     float thr = mix(0.60, 0.22, rustIn) - eave * 0.26;
     float rust = smoothstep(thr - 0.04, thr + 0.04, M.r);
     // broad rust blooms over the whole sheet (the macro field is the same rust channel at 1/8
     // scale): the reference's roofs are blotched with rust well above the eave, not just at it
-    rust = max(rust, smoothstep(0.40, 0.56, macroV.r) * 0.9);
+    rust = max(rust, smoothstep(0.40, 0.56, macroV.r) * 0.9 * (1.0 - 0.9 * cyl));
+    rust *= 1.0 - 0.55 * cyl;
     float fade = clamp(M.b * 0.7 + macroV.b * 0.3, 0.0, 1.0);
 
     vec3 paintCol = mix(aTint, aTint * 0.85 + vec3(0.12, 0.105, 0.075), fade * 0.45) * (sheetR * 0.14 + 0.95);
     vec3 patchCol = paintCol * vec3(0.72, 0.68, 0.66) + vec3(0.03, 0.025, 0.02);
-    vec3 galvCol = vec3(0.50, 0.49, 0.45) * (fade * 0.35 + 0.80);
+    // the reference's galvanised base is (0.34,0.35,0.35); the port's roof needed the brighter
+    // warm grey to match the C roof, but on the tank cylinders (cyl) that bright base plus the
+    // lowered roughness made the shade side reflect the sky ~0.1 sRGB too bright. Darken and
+    // roughen the cylinders only.
+    vec3 galvCol = mix(vec3(0.54, 0.53, 0.48), vec3(0.35, 0.36, 0.37), cyl) * (fade * 0.35 + 0.80);
     vec3 base = mix(mix(paintCol, patchCol, replaced), galvCol, galv);
-    vec3 rustCol = mix(vec3(0.18, 0.07, 0.03), vec3(0.58, 0.27, 0.10), M.g);
+    vec3 rustCol = mix(vec3(0.20, 0.075, 0.028), vec3(0.64, 0.29, 0.10), M.g);
     vec3 col = mix(base, rustCol, rust);
     col = col * (1.0 - M.a * 0.45);
     col = col * mix(1.0, N.a, 0.55);
     // sheet overlap lines: a dark seam every 0.84 m along the eave
     float seamD = min(fract(sheetF), 1.0 - fract(sheetF));
-    col = col * (1.0 - (1.0 - smoothstep(0.0, 0.055, seamD)) * 0.32);
+    col = col * (1.0 - (1.0 - smoothstep(0.0, 0.055, seamD)) * 0.32 * (1.0 - cyl));
 
     // texture X runs along the eave (mesh v), texture Y up the slope (mesh u)
     vec2 sT = vlgSlopeOf(N);
@@ -474,8 +509,9 @@ void vlgRoofMetal(out VlgSurface s, vec3 Ng, vec2 uvm, vec4 data)
 
     s.albedo = col;
     s.normal = vlgPerturbNormal(vWorld, Ng, uvm, sl);
-    s.metal = mix(mix(0.04, 0.48, galv), 0.0, rust);
-    s.rough = clamp(mix(mix(0.55, 0.34, galv) + (N.b - 0.5) * 0.4 + fade * 0.15, 0.9, rust) + M.a * 0.08, 0.05, 1.0);
+    s.metal = mix(mix(0.04, 0.48, galv), 0.0, rust) * mix(1.0, 0.72, cyl);
+    s.rough = clamp(mix(mix(0.55, 0.34, galv) + (N.b - 0.5) * 0.4 + fade * 0.15, 0.9, rust)
+                    + M.a * 0.08 + cyl * 0.18, 0.05, 1.0);
     s.ao = N.a;
     s.emissive = vec3(0.0);
 }
@@ -497,6 +533,9 @@ void vlgThatch(out VlgSurface s, vec3 Ng, vec2 uvm, vec4 data)
     vec3 greyed = vec3(lum) * vec3(0.95, 0.9, 0.8);
     float ageL = clamp(age + (Gm.a - 0.5) * 0.9, 0.0, 1.0);
     vec3 col = mix(A.rgb, greyed, ageL * 0.8) * (Gm.a * 0.35 + 0.82) * (1.0 - ageL * 0.2);
+    // the reference's thatch is a warmer olive-brown than the baked map's cool tan (S3 roof patch
+    // reads 0.38,0.34,0.27 vs the port's 0.36,0.36,0.30)
+    col *= vec3(1.13, 0.92, 0.80);
     col = col * (1.0 - Gs.r * 0.25) * (1.0 - Gs.b * 0.35);
     col = col * mix(1.0, N.a, 0.55);
     vec2 sT = vlgSlopeOf(N);

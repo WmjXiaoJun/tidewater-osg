@@ -88,8 +88,29 @@ struct Values
     float curl        = 1.00f;    // how far the face folds over
     float spray       = 1.00f;    // breaker spray / whitewater multiplier
     float lipSheet    = 1.00f;    // how wide the plunging lip is thrown
+    // Shore3: 1.70 kept. The 1.7x gain was introduced while the old ocean.vert ADDED the swash
+    // level to the wave height (the film sank under the sand wherever the wave trough dipped and
+    // only ~2 m of run-up showed). With the reference composition (smooth max of wave and sheet,
+    // WaterSurface.js:198-223) a 1280 A/B of TW_SWASHGAIN 1.25/1.5/1.7/1.9 gives swash-region RMSE
+    // 20.17 / 19.02 / 18.86 / 18.94: 1.70 puts the sheet front at the reference's foam line and
+    // the wet band at the reference's dark edge; 1.9 pushes the wet onto the dry sand.
     float swashGain   = 1.70f;    // TW_SWASHGAIN, swash run-up excursion
     float brkPush     = 1.15f;    // TW_BRK_PUSH, breaker ribbon offset
+    // Shore3: after the lead's T0 scan + a 1280 A/B, the beach water-band improvement at
+    // T0 = 2..4 s is NOT the FFT phase. Offsetting only the FFT (TW_OCEAN_OFF) changes the deep
+    // rows but leaves the water-band RMSE unchanged (48.44 -> 48.43); what T0=2..4 changes is the
+    // SHORE WAVE index/set: at 0.26 s the port's shore wave is m=-231 (waveSet 0.55, the breaker
+    // band sits ~50 px too far out and the surf band is pale), at ~2.7 s it is m=-230 (waveSet
+    // 0.81 = the reference's m=-120), which lands the thick white band on the reference's row
+    // (640-680) and turns the surf band dark teal: water-band RMSE 45.2 -> 35.3, total 21.7 -> 19.0.
+    // Two independent clocks:
+    //   shoreOff -> SHORE WAVE PHASE only (shaderlib twShorePhase `s` + breakers + water query).
+    //               The swash run-up keeps `time` = 0.26 (best for swashAbove/swashFilm).
+    //   oceanOff -> FFT wave field + SeaDetail/foam-flow. Default 0: a 2.7 s FFT offset drops
+    //               boatHelm SSIM 0.5241 -> 0.5093 (its water is FFT-dominated) while the beach
+    //               deep rows barely move.
+    float shoreOff    = 2.70f;    // TW_SHORE_OFF, shore wave phase offset (s)
+    float oceanOff    = 0.00f;    // TW_OCEAN_OFF, FFT / sea-detail clock offset (s)
     // ---- 天空 Sky
     // 16.2 h is the reference's own default (app.settings.timeOfDay read live at the start pose on
     // the bench page). It gives 27.1 degrees of elevation; the old 16.5 was a local fudge and put
@@ -337,6 +358,8 @@ static osg::ref_ptr<osg::Uniform> u_aoDebug;
 static osg::ref_ptr<osg::Uniform> u_reefSun, u_reefAmb, u_reefAlb, u_reefMeadow;
 static osg::ref_ptr<osg::Uniform> u_gullScale, u_sprayDebug, u_brkDebug, u_brkPush;
 static osg::ref_ptr<osg::Uniform> u_foamDebug, u_terrainDebug, u_swashGain;
+static osg::ref_ptr<osg::Uniform> u_oceanTime;   // TW_OCEAN_OFF: FFT/ocean-only clock (main sets it)
+static osg::ref_ptr<osg::Uniform> u_waveTime;    // TW_SHORE_OFF: shore wave phase clock (main sets it)
 static osg::ref_ptr<osg::Uniform> u_seabed;   // M1 Wave7: TW_SEABED (terrain.frag per-pixel seabed)
 
 // ---------------------------------------------------------------------------- reference cameras
@@ -449,6 +472,8 @@ static void readEnv()
         { "TW_SANDK",       &g_v.sandK },
         { "TW_SWASHGAIN",   &g_v.swashGain },
         { "TW_BRK_PUSH",    &g_v.brkPush },
+        { "TW_OCEAN_OFF",   &g_v.oceanOff },
+        { "TW_SHORE_OFF",   &g_v.shoreOff },
         { "TW_UW_SHAFTS",   &g_v.uwShafts },
         { "TW_UW_DEEPSUN",  &g_v.uwDeepSun },
         { "TW_UW_DEBUG",    &g_v.uwDebug },

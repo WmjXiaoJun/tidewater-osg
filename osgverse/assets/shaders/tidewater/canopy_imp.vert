@@ -41,7 +41,12 @@ void main()
     // far away the forest is thinned out: fewer, proportionally larger crowns keep the canopy closed
     float thin = smoothstep(VEG_THIN.x, VEG_THIN.y, d);
     float keep = (fract(seed * 91.7) < thin * VEG_THIN_FRACTION) ? 0.0 : 1.0;
-    float grow = thin * VEG_THIN_GROW + 1.0;
+    // Wave 12 (veg4): the reference's hillside forest reads as a closed canopy of full crowns; in
+    // this port the far impostor crowns at 120-300 m sat at the bare baked size and left visible
+    // gaps between trees (palms/aerial/tLowSun hills). Let the far crowns fill out with distance
+    // (never at the 65 m near hand-over, so the LOD seam stays matched).
+    float fill = smoothstep(80.0, 180.0, d);
+    float grow = (thin * VEG_THIN_GROW + 1.0) * (1.0 + 0.10 * fill);
     float s = s0 * grow;
 
     vec3 C = base + vec3(0.0, 0.0, grp.x * s * sy);

@@ -81,9 +81,14 @@ vec3 qSurfaceAtLag(vec2 lag, out float floorH, out float depthW)
 
     ShoreWave sw = twShoreEvaluate(lag, depthW, floorH, beachSlope);
     float swashWeight = 1.0 - smoothstep(0.0, 7.0, depthW);
-    float swash = twSwashLevel(lag, floorH);
-
-    return vec3(disp.xy * shoal + sw.disp.xy, hGeom + sw.disp.z + swash * swashWeight);
+    float swash = twSwashSheetLevel(lag, floorH);
+    // WaterSurface.js:198-209: the mesh takes a smooth max of the wave height and the sheet level,
+    // and the sheet lies on the sand (no horizontal wave motion). Kept identical to ocean.vert.
+    float yW = hGeom + sw.disp.z;
+    float k = 0.04;
+    float hmx = clamp((swash - yW) / k * 0.5 + 0.5, 0.0, 1.0) * swashWeight;
+    float y = mix(yW, swash, hmx) + hmx * (1.0 - hmx) * k;
+    return vec3((disp.xy * shoal + sw.disp.xy) * (1.0 - hmx), y);
 }
 
 float qHeightAtXZ(vec2 p)
@@ -160,7 +165,7 @@ void main()
         float beachSlope = length(vec2(hr - hl, hu - hd)) / (2.0 * e);
         ShoreWave sw = twShoreEvaluate(p, dw, fl, beachSlope);
         float w = 1.0 - smoothstep(0.0, 7.0, dw);
-        float swash = twSwashLevel(p, fl);
+        float swash = twSwashSheetLevel(p, fl);
         fragColor = vec4(hGeom, sw.disp.z, swash * w, disp.z);
         return;
     }

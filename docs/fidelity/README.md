@@ -394,3 +394,35 @@ Wave7 的 tLowSun 34.97/0.5042（Δ −22/−25/−21）、sunset 12.20/0.8235�
 ### 16.5 开源交付
 - 根 `README.md`（中文，多图）/ `README.en.md`、`LICENSE`（MIT）、`NOTICE.md`（来源/第三方）、`docs/fidelity/media/screenshots/`（14 张效果图 + 6 张参考/复刻并排）、`tools/opensource/package.ps1`（仅复刻部分打包）、`tools/assets/extract_cloudshape.mjs`（云形状提取，补全资产链路）。
 - GitHub：`WmjXiaoJun/tidewater-osg`（复刻部分 + Releases 运行资产 zip）；gitee：`osgverse` 分支 `tidewater-osg`（完整工作树）。
+
+## 17. Wave 12：海岸线（用户标注两框）+ 山坡森林 + 村落广场（2026-12-15 08:38，QA §17 + §17.1）
+
+**最终交付 exe：08:38:55 / 3,362,304 B / sha256 `55F3C828…1303110`**；960 默认两次 hash `C0A09F3A…586777`；shader drift 0；无 crash/GL error/shader 失败。QA 结论：**可交付（不阻塞）；20/20 机位容差内、0 超阈值回归；11/20 明显改善**；37/37 断言、fish_check、board/drive、F1/面板（引用 Wave11）通过。
+
+用户反馈：「海岸的这部分现在差异有点大（beach 近岸水带/浪线 + 冲流湿沙两框）其它的你继续修改吧 继续细化」。
+
+### 17.1 海岸线（shore3；报告 `shore3.md`）
+- **水带主因是 shore 浪序相位，不是 FFT**：参考 bench t=1000 时 shore 浪序 m=-120→waveSet 0.81；port T0=0.26 是 m=-231→0.55（小浪、白带偏外 ~50px）。拆成两个时钟：`TW_SHORE_OFF=2.7`（shore 浪相位+breakers+water query）与 `TW_OCEAN_OFF=0`（FFT/SeaDetail）；白浪带落到参考 640–680 行、水带深青。仅移 FFT 无效且伤 boatHelm（0.5093）；只移 shore 回归。
+- **湿膜窄**：`ocean.vert` 把 swashLevel 加到波高上（参考 `WaterSurface.js:198-223` 是 smooth max + 水平位移归零 + 地面法线）；旧式波谷把水膜压到沙下只剩 ~2m。改参考式 smooth max + `twShoreSheetLevel` + `water_query.*` CPU/GPU 同步 → 湿膜 30px→110px 连续镜面 + 底缘 foam 线（`swashGain` 1.70 实测最优；湿沙 0.58→0.53）。
+- **干沙放射纹**：参考没有的 fall-line `drain`（±20% 作用于 wetK=max(wet,damp)）+ rill 0.25；降为 0.05/0.15 → 条纹消失。
+- **白带**：全宽连续白沫来自 `ocean.frag` whitewater coverage（`TW_NOBRK` 不影响 19.00/35.24）；`SurfFoam` near-branch 过白/冲白两版回退；现白带 190–197 vs 参考 189–196，位置低 ~10px。
+- **waterline 特例**：相机 2cm 贴水对时钟极敏感（+2.7 整帧误判入水 −74R）；该机位两 offset 归 0 + 眼睛每帧重放到局部水面 +6mm（45.87/0.6279）。
+- **低太阳/夜间湿膜**（§17.1）：`twWetDim`（TOD 17.6→18.0 从 1.0→0.45）衰减湿膜镜面 + 湿沙反照率 ×(1−0.24·wetNight)；sunsetWest 32.12/0.7041→31.62/0.7077、sunset 0.8329→0.8373。
+- 结果：**beach 22.43/0.8066→19.61/0.8066（RMSE −2.82）**；分区 sky/horizon/water/swash/sand = 18.38/22.25/45.17/20.80/7.83 → 18.55/21.81/**34.67**/**19.53**/7.92；swashAbove 34.20→**31.17/0.5414**、swashFilm 17.50→**15.09/0.7930**、waterline 46.30→**45.87/0.6279**、pier 29.32→**28.92/0.5036**、boatHelm 31.87→**30.31/0.5263**、aerial 28.80→**27.68/0.4196**、tLowSun 28.83→**27.87/0.5508**、under 36.00→**35.60/0.5124**。
+- 残余：水带 630–650 行仍比参考亮 +20–30R（`aer`×1.6/medium）；湿膜比参考亮 ~+10R、栈桥/桩影 SSR 反射弱、底缘 foam 线偏细；shore 偏移为经验对齐（hash 随机序仍与参考不同）；sunsetWest/night-pier SSIM −0.0098/−0.0097 边界内。
+
+### 17.2 植被/山坡（veg4；报告 `veg4.md`）
+- 山坡在 190–300m，全是 canopy impostor；Wave11「每株一个轴球椭球」阴影代理在 200m 成 100+px 黑斑、压暗山体 ~−14R；140–320m `VEG_THIN` 砍半+放大使山脊稀疏。
+- 改 `canopy.inc`：阴影代理按烘焙 `TREE_LOBES`/`LOBE_TABLE` 每叶团一个小椭球（8/株，646,808 tris，仅 shadow pass；`TW_CANOPYPROXY=0`）；`canopy_imp.vert` 远冠 80–180m +10% 填充；`canopy_imp.frag` 未改（暖调/放阴影 A/B 会伤 tLowSun SSIM 0.02–0.03，已回退）。
+- 结果：village 32.77→**31.58/0.4484**、palms 33.58→**32.81/0.6476**、aerial 28.80→**27.68/0.4196**、tLowSun 28.83→**27.87/0.5508**、night-village 16.48→**16.40/0.6376**；山坡从黑斑变树干+分叶树冠+林下斑驳。
+- 残余：参考 `hasVillage=true` vs bake `footprints=[]`，65k 株 scatter 序列不同（右前粗干棕榈/村口棕榈群/右山坡大树/左山丘宽冠密林仍是布局差异）；impostor 仍偏软；林下花/附生/香蕉小丛未加。
+
+### 17.3 建筑/村落（village4；报告 `village4.md`）
+- `village.frag` 檐/廊顶局部遮蔽（门廊 0.42→0.32）、奶油墙提亮（0.71→0.76）、水箱圆柱特判、屋顶/茅草微调；`prop.frag` 招牌零梯度采样（0.66→0.81）；`wood.frag` `twStall`（Joe 摊 counter 0.21→0.134）；`village.inc`/`props_scene.inc` 补回参考广场（茅草市场摊 462 tris/1 新 draw、长椅×2、灯柱、木桶×2、围栏；+~3.1k tris；colliders 120/74 不变）。
+- 结果：village 32.77→**31.58/0.4484**（C 大屋 33.97→31.58、C 墙带 28.56→20.43、门廊 25.04→18.97、水箱 29.14→27.17、广场 49.46→42.15）；night-village 16.48→**16.40/0.6376**；boatFish 62.62→**60.24/0.3642**、night-beach 36.79→**35.12/0.6435**。
+- 残余：摊主 NPC（参考有，M3 角色）；夜景门廊铁皮顶反光偏亮；C 墙仍 −0.03；围栏对比偏低；Joe 摊木纹仍程序木纹。
+
+### 17.4 QA Wave 12（`acceptance.md` §17 + §17.1）
+- 20/20 容差内、0 超阈值回归（§17.1 后 sunsetWest SSIM −0.0098、night-pier −0.0097 均 <0.01）；11/20 明显改善；37/37 断言；fish_check PASS；board/drive 状态机/速度/提示一致（水位/岸线 z 变化属预期）；F1 无截断、面板引用 Wave11；新 env 冒烟 `TW_SHORE_OFF=0`/`TW_OCEAN_OFF=2.7`/`TW_NOBRK=1`/`TW_CANOPYPROXY=0` 全 OK。
+- fps（2560 默认，avg/EMA）：beach 63.59/95.21、pier 62.73/96.79、village 61.98/97.85、palms 65.44/105.32、boatHelm 62.69/99.75、under 60.09/100.53、swashFilm 67.78/107.89；aerial 53.07/74.03、tLowSun 52.58/75.33、night-aerial 49.05/67.89；矩阵单次 avg≥60 9/20（热态复测 beach 65.5/sunFlare 67.2/night-beach 66.7 → 约 11–12/20）；EMA 20/20 ≥67.9；与 Wave11 同量级（树冠代理 646k tris 仅 shadow pass、广场 +3.1k tris、海岸管线）。
+- 视频/效果图在最终 exe 重录/重拍（`docs/fidelity/media/`）；`cmp-beach-shore.jpg`（ref / Wave11 / Wave12 三行）、`cmp-village-hill.jpg`。

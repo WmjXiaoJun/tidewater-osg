@@ -22,6 +22,14 @@ uniform vec3 fogColor;
 uniform vec3 eyePos;
 uniform float fogDensity;
 uniform float time;
+// Ocean-only clock: the FFT / sea-detail / foam-flow phase. It runs at `time + TW_OCEAN_OFF`
+// (the reference's bench stills are captured at G.time = 1000 s, so the port's FFT phase is
+// aligned with them by an offset instead of moving the whole scene clock -- the swash/breakers/
+// sky were calibrated at T0 = 0.26 and stay there).
+uniform float twOceanTime;
+// Shore-wave phase clock (TW_SHORE_OFF): the shore wave index/set + crest positions. The swash
+// run-up (twShoreRunup) stays on `time`.
+uniform float twWaveTime;
 
 // ---------------------------------------------------------------- physical sky readbacks
 // atmosphere.inc runs the reference's Hillaire LUT kernels on the CPU for the live sun and camera
@@ -1445,7 +1453,9 @@ void twShorePhase(vec2 xz, out vec2 dir, out float exposure, out float along, ou
     dir = (len > 1e-5) ? f.gb / len : vec2(0.0, -1.0);
     exposure = min(1.0, len);
     along = dot(xz, vec2(-dir.y, dir.x));
-    s = (time - f.r) / max(twPeriod, 0.5) + twShoreWobble(along);
+    // Shore wave phase runs on the shore-wave clock (TW_SHORE_OFF); the swash (twShoreRunup) keeps
+    // `time`. See tunables.inc: this is what lands the breaker band on the reference's row.
+    s = (twWaveTime - f.r) / max(twPeriod, 0.5) + twShoreWobble(along);
     tShore = f.a;
 }
 
@@ -1530,6 +1540,25 @@ float twSwashLevel(vec2 xz, float groundH)
 {
     float t;
     return twSwashSurface(xz, groundH, t);
+}
+
+// The absolute level of the run-up sheet on the sand (ShoreWaves.js:143: groundH + thick where the
+// sheet covers the point) or -1e4 where it does not. This is what the WATER MESH takes a smooth max
+// with (WaterSurface.js:198-209: "take whichever surface is higher"). twSwashLevel above is the
+// fragment-side value -- in open water it returns the mean level -- so feeding it to the smooth max
+// would lift every wave trough in the surf up to the tide and flatten the breakers; the mesh must
+// use this sheet-only level.
+float twSwashSheetLevel(vec2 xz, float groundH)
+{
+    vec2 dir; float exposure, along, s, tShore;
+    twShorePhase(xz, dir, exposure, along, s, tShore);
+    ShoreRunup r = twShoreRunup(tShore, exposure, along, groundH);
+    float front = r.Rt - r.inland;
+    if (front <= 0.0) return -1e4;
+    float fm = front + SHORE_OVERSHOOT;
+    float thick = clamp(min(fm * 0.3, max(fm - 0.1, 0.0) * (SHORE_SLOPE * 0.22) + 0.03),
+                        -0.1, 0.12);
+    return groundH + max(thick, 0.02);
 }
 
 // 1 where the swash sheet is climbing this piece of sand (between the mean waterline and the

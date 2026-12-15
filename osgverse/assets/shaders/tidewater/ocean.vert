@@ -136,18 +136,41 @@ void main()
     // whitewater that go with it.
     ShoreWave sw = twShoreEvaluate(lag, depthW, seaFloor, beachSlope);
     p += sw.disp;
+    float waveH = p.z;                       // FFT + shore wave height (reference total.y)
 
-    // Swash: the whole shallow film rides up and down the beach, which is what moves the waterline
-    // instead of leaving it parked on the z = 0 contour. P8: the level is now the per-wave run-up of
-    // ShoreWaves.shoreSwashRunup (a sheet climbing metres up the beach face, draining back between
-    // waves) instead of one global sine.
+    // Swash (WaterSurface.js:198-223): the run-up sheet on the sand is a SMOOTH MAX of the wave
+    // height and the sheet level, not an addition to it. The sheet lies on the sand: where it is
+    // the surface it is the sheet that is seen (no horizontal wave motion, the ground's own
+    // normal, no plunging face / roller). The old port added swashLevel to the wave height, so
+    // wherever the wave trough dipped -- the whole uprush band -- the film sank under the sand and
+    // was z-buffer-lost: only the last metre of run-up ever showed, which is why the wet film
+    // read ~20-40 px high instead of the reference's 150-200 px mirror band.
     float swashWeight = 1.0 - smoothstep(0.0, 7.0, depthW);
-    float swash = twSwashLevel(lag, seaFloor);
-    p.z += swash * swashWeight;
+    // the sheet's own level (ground + film thickness where the run-up covers; -1e4 elsewhere), NOT
+    // twSwashLevel (which returns the mean level in open water and would flatten the surf troughs).
+    float swash = twSwashSheetLevel(lag, seaFloor);
+    float hmx = 0.0;
+    if (swashWeight > 0.0)
+    {
+        const float k = 0.04;
+        hmx = clamp((swash - p.z) / k * 0.5 + 0.5, 0.0, 1.0) * swashWeight;
+        p.z = mix(p.z, swash, hmx) + hmx * (1.0 - hmx) * k;
+        // the sheet lies on the sand: kill the horizontal wave motion
+        p.xy = lag + (p.xy - lag) * (1.0 - hmx);
+        // the ground's own normal (uphill = +shoreDir; surface normal = (-grad, 1))
+        vec3 groundN = normalize(vec3(-shoreDir.x * beachSlope, -shoreDir.y * beachSlope, 1.0));
+        sw.nrm = normalize(mix(sw.nrm, groundN, hmx));
+        // the sheet is not the wave: no clear plunging face / roller relief under it
+        sw.face *= (1.0 - hmx);
+        sw.roller *= (1.0 - hmx);
+        sw.env = max(sw.env, hmx);
+    }
 
     vWorld = p;
     vLagXZ = lag;
-    vHeight = p.z;
+    // wave height, not the sheet level: the sheet must not pick up the crest translucency / spray
+    // of the wave it replaced (reference: o.height = total.y)
+    vHeight = waveH;
     vFoam = foam;
     vDepthW = depthW;
     vShoreDir = shoreDir;
