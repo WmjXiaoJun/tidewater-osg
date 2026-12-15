@@ -270,14 +270,18 @@ struct Input : public osgGA::GUIEventHandler
         case osgGA::GUIEventAdapter::PUSH:
             if (ea.getButton() == osgGA::GUIEventAdapter::LEFT_MOUSE_BUTTON)
             {
+                // Wave 14 (ux5): while the settings panel is open the mouse belongs to the panel
+                // (it is a child window, so clicks on it never reach here); a click on the game
+                // view must not grab the cursor behind it. A click grabs only when not captured
+                // (Esc releases); clicking again no longer drops the capture by accident.
+                if (tw_tune::panelVisible()) { captured = false; mouseDown = false; haveLast = false; return false; }
                 mouseDown = true;
-                captured = !captured;       // click captures; Esc releases
-                haveLast = false;
-                if (windowRef.valid())
+                if (!captured)
                 {
-                    if (captured) windowRef->setCursor(osgViewer::GraphicsWindow::NoCursor);
-                    else windowRef->setCursor(osgViewer::GraphicsWindow::LeftArrowCursor);
+                    captured = true;        // click captures; Esc releases
+                    if (windowRef.valid()) windowRef->setCursor(osgViewer::GraphicsWindow::NoCursor);
                 }
+                haveLast = false;
                 return false;
             }
             if (ea.getButton() == osgGA::GUIEventAdapter::RIGHT_MOUSE_BUTTON)
@@ -295,6 +299,7 @@ struct Input : public osgGA::GUIEventHandler
         case osgGA::GUIEventAdapter::DRAG:
             if (captured || mouseDown || rightDown)
             {
+                if (tw_tune::panelVisible()) { haveLast = false; break; }
                 yUp = (ea.getMouseYOrientation() == osgGA::GUIEventAdapter::Y_INCREASING_UPWARDS);
                 const float x = ea.getX(), y = ea.getY();
                 if (haveLast)
@@ -350,6 +355,35 @@ static void attach(osgViewer::Viewer& viewer)
     viewer.addEventHandler(g_inputStore.get());
 }
 
+// ---------------------------------------------------------------------------- Wave 14 (ux5) feel
+// All neutral by default: mouseSens 1.0, invert off, eyeSpring 6.0, boat throttle/steer 1.0 and
+// chase follow 6.0 reproduce LOOK_SENS / EYE_SPRING / 0.003 / exp(-dt*6) exactly, so a default
+// session (and every --shot) is numerically unchanged.
+static inline float lookSens() { return LOOK_SENS * tw_tune::g_v.mouseSens; }
+static inline float lookDx(float dx) { return tw_tune::g_v.invertX ? -dx : dx; }
+static inline float lookDy(float dy) { return tw_tune::g_v.invertY ? -dy : dy; }
+static inline float eyeSpring() { return tw_tune::g_v.eyeSpring; }
+// Short E lock: a single key press that changes mode (board / helm / leave helm / ashore / jump)
+// arms a 0.3 s window in which further E presses are consumed and ignored, so a double-tap or a
+// held E can never chain two transitions (board then immediate jump overboard, helm then leave).
+static float g_eLock = 0.0f;
+static inline void lockE() { g_eLock = 0.30f; }
+static inline bool ePressed()
+{
+    const bool h = g_in.hit(K_E);       // always consume, even while locked
+    return h && g_eLock <= 0.0f;
+}
+// Drop mouse capture (panel opened, Esc, focus loss): the cursor comes back so the panel is usable.
+static void releaseMouse()
+{
+    g_in.captured = false;
+    g_in.mouseDown = false;
+    g_in.rightDown = false;
+    g_in.haveLast = false;
+    if (g_in.windowRef.valid())
+        g_in.windowRef->setCursor(osgViewer::GraphicsWindow::LeftArrowCursor);
+}
+
 // ---------------------------------------------------------------------------- state
 struct State
 {
@@ -386,6 +420,7 @@ struct State
     bool camInit = false;
     float ashoreT = 0.0f;
     bool ashoreValid = false;
+    float ashoreGrace = 0.0f;   // Wave 14 (ux5): hold a cached step-ashore spot across probe misses
     osg::Vec3 ashoreOut;         // local render position of the cached step-ashore spot
     float ashoreG = 0.0f;
     osg::Vec3 ashoreEp;          // boat-frame exit point that found it
@@ -538,7 +573,7 @@ static void init(float x, float y, float standZ, float yaw, float pitch)
     s.helmYaw = 0.0f; s.helmPitch = -0.05f;
     s.orbitYaw = 0.0f; s.orbitPitch = 0.22f; s.orbitDist = 13.0f;
     s.camInit = false;
-    s.ashoreT = 0.0f; s.ashoreValid = false; s.ashoreG = 0.0f;
+    s.ashoreT = 0.0f; s.ashoreValid = false; s.ashoreG = 0.0f; s.ashoreGrace = 0.0f;
     s.ashoreOut.set(0.0f, 0.0f, 0.0f);
     s.ashoreEp.set(0.0f, 0.0f, 0.0f);
     g_active = true;
@@ -611,7 +646,7 @@ static float easeEye(float eyeY, float dt, bool modeChanged)
     State& s = g_s;
     if (!s.camYValid) { s.camOff = 0.0f; s.camOffV = 0.0f; s.camYValid = true; }
     else if (modeChanged) { s.camOff = s.camY - eyeY; }
-    const float w = EYE_SPRING;
+    const float w = eyeSpring();
     const float e = std::exp(-w * dt);
     const float j = (s.camOffV + w * s.camOff) * dt;
     s.camOff = (s.camOff + j) * e;
@@ -624,8 +659,8 @@ static void setFreeCamPose(float dt)
     State& s = g_s;
     float dx = 0.0f, dy = 0.0f;
     g_in.consumeLook(dx, dy);
-    s.flyYaw -= dx * LOOK_SENS;
-    s.flyPitch += dy * LOOK_SENS;
+    s.flyYaw -= lookDx(dx) * lookSens();
+    s.flyPitch += lookDy(dy) * lookSens();
     if (s.flyPitch > FLY_PITCH_LIMIT) s.flyPitch = FLY_PITCH_LIMIT;
     if (s.flyPitch < -FLY_PITCH_LIMIT) s.flyPitch = -FLY_PITCH_LIMIT;
 
@@ -773,6 +808,7 @@ static void update(float dt, osg::Camera* cam, float waterLevel)
 {
     if (!g_active || !cam) return;
     State& s = g_s;
+    if (g_eLock > 0.0f) g_eLock -= dt;
     twBoatCtl::scriptTick();       // N8 scripted tests (no-op unless TW_BOARD_TEST / TW_DRIVE_TEST)
     twBoatCtl::syncBoatTelemetry();
     s.prompt[0] = 0;
@@ -809,8 +845,8 @@ static void update(float dt, osg::Camera* cam, float waterLevel)
         return;
     }
 
-    s.yaw -= dx * LOOK_SENS;
-    s.pitch += dy * LOOK_SENS;
+    s.yaw -= lookDx(dx) * lookSens();
+    s.pitch += lookDy(dy) * lookSens();
     if (s.pitch > PITCH_LIMIT) s.pitch = PITCH_LIMIT;
     if (s.pitch < -PITCH_LIMIT) s.pitch = -PITCH_LIMIT;
 
@@ -819,7 +855,7 @@ static void update(float dt, osg::Camera* cam, float waterLevel)
     if (twBoatCtl::nearBoat())
     {
         setPrompt("E Board boat");
-        if (g_in.hit(K_E)) { twBoatCtl::boardBoat(); return; }
+        if (ePressed()) { twBoatCtl::boardBoat(); return; }
     }
 
     s.crouch = g_in.down(K_C) && s.mode == 0 && s.grounded;
@@ -827,7 +863,7 @@ static void update(float dt, osg::Camera* cam, float waterLevel)
     // eye-height spring constant so it eases at the same rate as a wade-in.
     {
         const float target = s.crouch ? 1.0f : 0.0f;
-        s.crouchAmt += (target - s.crouchAmt) * (1.0f - std::exp(-EYE_SPRING * dt));
+        s.crouchAmt += (target - s.crouchAmt) * (1.0f - std::exp(-eyeSpring() * dt));
     }
     if (s.mode == 0) updateWalk(dt);
     else updateSwim(dt);

@@ -1,4 +1,4 @@
-﻿#version 330
+#version 330
 
 // Water shading, ported from the reference's WaterMaterial.js / WaterSurface.js / OceanFFT.js.
 //
@@ -521,6 +521,9 @@ void main()
     // P8: the swash front's own foam line (ShoreWaves.swashFoam). Kept at 0.9 (x0.55 coverage
     // weight): a stronger weight painted the whole sheet through the near-branch below.
     float swEdge = twSwashEdgeFoam(vWorld.xy, seaFloor) * ((twP8Foam > 0.5) ? 1.0 : 0.0);
+    // coast5: tested swEdge*1.3 for a more continuous front foam line: beach fg rows 840-890 got
+    // +0.2 RMSE / -0.0035 SSIM and swashAbove did not move (28.28 at 1280 with both), so the
+    // weight stays at the calibrated 0.9.
     edgeFoam = max(edgeFoam, swEdge * 0.9);
     // --- WaterSurface.fragment + WaterMaterial.js:275-280: the coverage sum ------------------
     //   foamSum = simFoam + (shoreFoam + edgeFoam) * 0.55
@@ -547,8 +550,16 @@ void main()
     // (peak 190-197 vs ref 198-204) with the foam pattern showing through. The reference's SurfFoam
     // near-branch fills that band to opaque white with lumps; here a band-fill term adds coverage
     // where the whitewater is real (shoreFoam > 0.2), leaving the outer surf zone / mirror alone.
-    float wwBand = smoothstep(0.24, 0.46, shoreFoam);
-    float coverage = clamp((foamSum + wwBand * 0.34 * bandGrazing + whitecaps) * foamCoverage, 0.0, 1.0);
+    float wwBand = smoothstep(0.16, 0.37, shoreFoam);
+    // coast5: along-shore wave-set profile of the band's strength. The reference's bore is
+    // strongest at world x -43..-15 (px 430-1300 of the beach frame: band 217-220) and weakest at
+    // -8..+19 (px 1500-2300: 152-176); the port's shore set puts its strongest bore on the right.
+    // Re-weight the band fill toward the reference's set profile (port-only calibration, gated to
+    // the grazing band views by bandGrazing like the other band terms).
+    float bandAlong = (1.0 + 0.30 * smoothstep(-12.0, -20.0, vWorld.x) * (1.0 - smoothstep(-42.0, -32.0, vWorld.x)))
+                    * (1.0 - 0.38 * smoothstep(-10.0, -5.0, vWorld.x)
+                           * (1.0 - smoothstep(22.0, 30.0, vWorld.x)));
+    float coverage = clamp((foamSum + wwBand * 0.52 * bandGrazing * bandAlong + whitecaps) * foamCoverage, 0.0, 1.0);
 
     // foam pattern: an irregular bubbly mat thresholded by coverage, so foam grows, tears into
     // lace and dissolves naturally. SurfFoam's flow map: the lace is carried by the depth-averaged
@@ -736,6 +747,19 @@ void main()
             }
         }
         reflCol *= reflectionStrength;
+        // coast5: the shallow-surf mirror is dimmer and cooler than the open-bay mirror. In the
+        // reference the 2-12 m of water behind the bore is dark saturated blue-teal (rows 560-640:
+        // ref (98,138,148) at x430-900; the port read (136,161,165)): the wave faces tilt away from
+        // the sky and the reflection is broken up by the surface. The port's shore-zone normals are
+        // flatter / the FFT swell is attenuated there, so the sky mirror dominates and the band
+        // reads too bright and grey. Wait until the depth gate is clear of the wet film (depth <
+        // 0.6 m, which must keep its calibrated mirror) and of the white band core (~1.5-2.2 m).
+        float surfReflW = smoothstep(1.8, 3.2, depth) * (1.0 - smoothstep(11.0, 17.0, depth));
+        // Lead: keep the sun's glitter path bright. The reference's shallow bay is only grey-bright
+        // where it mirrors the off-axis sky; where the reflected ray points at the sun the mirror
+        // is the glare path (sunGlitter view), so fade the darkening out there.
+        float sunGlint = smoothstep(0.62, 0.94, max(dot(normalize(Rraw), L), 0.0));
+        reflCol *= mix(vec3(1.0), vec3(0.50, 0.58, 0.64), surfReflW * (1.0 - sunGlint));
         dRz = Rraw.z; dOcc = horizonOcc;
 
         // ---- sun specular (GGX); the sun light already carries the shadow
@@ -995,6 +1019,10 @@ void main()
                                     + transCol * ftrans) + foamAmb) * 0.86;
         foamLit *= mix(0.82, 1.0, clamp(p1.y * 1.4, 0.0, 1.0));
         vec3 foamCol = foamLit * foamIntensity;
+        // coast5: the band's own brightness follows the reference's along-shore set profile (see
+        // bandAlong above): brighter/thicker over the big left/centre bore, dimmer/thinner where the
+        // reference's set is weak on the right. Only the whitewater band (wwBand) at grazing views.
+        foamCol *= mix(1.0, bandAlong, wwBand * bandGrazing);
         dbgFoamCol = foamCol;
 
         vec3 water = mix(transmitted, reflCol, F) + sunSpec;

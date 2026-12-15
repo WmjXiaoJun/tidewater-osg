@@ -81,6 +81,9 @@ void main()
         albedo = bark;
     }
     albedo *= canopyGain;
+    // Wave 14 (forest5): same warm shift as the far crowns in canopy_imp.frag (keeps the LOD
+    // hand-over matched); see the note there.
+    albedo *= vec3(1.14, 0.94, 1.14);
 
     // ---- lighting
     vec3 geoN = normalize(vNormal);

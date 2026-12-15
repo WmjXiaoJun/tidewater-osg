@@ -106,13 +106,15 @@ static void init()
             const osg::Vec3 p = osg::Vec3(lx, lz, DECK) + ax * 0.60f + osg::Vec3(0.0f, 0.0f, 3.1f - 0.46f);
             addSource(p, 1.0f, 0.72f, 0.42f, 5.0f * 1.5f, 11.0f, 0);
         }
-        // entrance-arch lanterns (Pier.js:360): two hanging under the beam, scale 0.9
+        // entrance-arch lanterns (Pier.js:360): two hanging under the beam, scale 0.9. The
+        // reference hangs them on a 0.1 m chain (3 links, 0.09 m): the lantern centre / light is
+        // 0.09 m below the hook, not at the hook (see props_detail.inc arch).
         {
             const float az = bz[0], by = DECK + 2.75f;
             for (int s = -1; s <= 1; s += 2)
             {
                 const osg::Vec3 hook(X + s * (twPierDetail::PILE_OFF + 0.30f), az - 0.07f, by - 0.12f);
-                const osg::Vec3 p = hook + osg::Vec3(0.0f, 0.0f, (-0.355f + 0.10f) * 0.9f);
+                const osg::Vec3 p = hook + osg::Vec3(0.0f, 0.0f, -0.09f + (-0.355f + 0.10f) * 0.9f);
                 addSource(p, 1.0f, 0.72f, 0.42f, 4.0f * 1.5f, 11.0f, 0);
             }
         }

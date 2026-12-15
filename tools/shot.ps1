@@ -19,13 +19,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. (Join-Path $PSScriptRoot '_layout.ps1')
+$lay = Get-TwLayout -Root $root
 $outPath = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $dir = Split-Path -Parent $outPath
 if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 
-$env:PATH = "$root\build\verse\bin;$root\build\sdk\bin;" + $env:PATH
-$env:OSG_LIBRARY_PATH = "$root\build\sdk\bin\osgPlugins-3.6.5"
-$env:TW_ASSET_DIR = "$root\osgverse\applications\tidewater_demo\assets"
+$exeDir = Split-Path -Parent $lay.Exe
+$osgBin = if ($lay.OsgDir) { Join-Path $lay.OsgDir 'bin' } else { '' }
+$env:PATH = "$exeDir;$osgBin;" + $env:PATH
+$plug = if ($lay.OsgDir) { Join-Path $lay.OsgDir 'bin\osgPlugins-3.6.5' } else { '' }
+if ($plug -and (Test-Path $plug)) { $env:OSG_LIBRARY_PATH = $plug } else { Remove-Item Env:OSG_LIBRARY_PATH -ErrorAction SilentlyContinue }
+$env:TW_ASSET_DIR = Join-Path $lay.App 'assets'
+if (-not (Test-Path $lay.Exe)) { Write-Output "EXE NOT FOUND: $($lay.Exe) -- build first (tools/build.ps1)"; exit 3 }
 $env:TW_RES = $Res
 $env:TW_ADAPT = '2'
 if ($NoT0) { Remove-Item 'Env:TW_T0' -ErrorAction SilentlyContinue } else { $env:TW_T0 = $T0 }
@@ -47,7 +53,8 @@ if ($ExtraEnv) {
 # Serialize demo runs with builds (same lock as tools/build.ps1): MSBuild cannot relink the exe
 # while a demo has it loaded (LNK1104), and parallel demos distort FPS and GPU thermal state.
 # The lock is released in the finally below (also on timeout / non-zero exit).
-$lock = Join-Path $root 'tmp\build.lock'
+$lock = $lay.Lock
+New-Item -ItemType Directory -Force -Path (Split-Path $lock) | Out-Null
 $waited = 0
 while ($true) {
     try {
@@ -86,9 +93,9 @@ $bmp = "$outPath.bmp"
 $log = "$outPath.log"
 Remove-Item $bmp, "$bmp_0.bmp", "$outPath.png", $log -ErrorAction SilentlyContinue
 $psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = Join-Path $root 'build\verse\bin\osgVerse_Tidewater.exe'
+$psi.FileName = $lay.Exe
 $psi.Arguments = '--shot "' + $bmp + '"'
-$psi.WorkingDirectory = Join-Path $root 'build\verse\bin'
+$psi.WorkingDirectory = $exeDir
 $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
@@ -110,7 +117,8 @@ if (-not (Test-Path $produced)) {
 }
 if (Test-Path $bmp) { Move-Item $bmp "$outPath.raw.bmp" -Force -ErrorAction SilentlyContinue }
 if (-not $NoPng) {
-    & node (Join-Path $root 'bmp2png.cjs') $produced "$outPath.png" 2>&1 | Out-Null
+    $conv = if (Test-Path (Join-Path $PSScriptRoot 'bmp2png.cjs')) { Join-Path $PSScriptRoot 'bmp2png.cjs' } else { Join-Path $root 'bmp2png.cjs' }
+    & node $conv $produced "$outPath.png" 2>&1 | Out-Null
 }
 } finally {
     Remove-Item $lock -Recurse -Force -ErrorAction SilentlyContinue

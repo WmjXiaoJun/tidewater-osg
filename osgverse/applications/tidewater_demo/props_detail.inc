@@ -309,7 +309,13 @@ namespace twProp
     {
         B.ring(hook + osg::Vec3(0, 0, -0.02f * s), osg::Vec3(0, 0, 1), 0.02f * s, 0.005f * s, 3, 6,
                iron, 0.0f);
-        B.cone(hook + osg::Vec3(0, 0, -0.13f * s), 0.02f * s, 0.12f * s, 0.1f * s, 6, iron, 0.0f);
+        // Props.js:225 lantern cap: B.cyl's rTop comes first in the reference, so the cap is a
+        // pagoda that is WIDE at the bottom (y-0.13s, r 0.12) and narrow at the top (y-0.03s, r 0.02).
+        // The port's cone had the radii swapped, which made an upward-opening funnel whose outer
+        // faces pointed down at the lamp: the local light lit the whole cap cream at night (the
+        // bright wedge above the arch lantern, ~rmse 135 at 0,1140). Restore the reference shape:
+        // its outer normals face up and away from the light.
+        B.cone(hook + osg::Vec3(0, 0, -0.13f * s), 0.12f * s, 0.02f * s, 0.1f * s, 6, iron, 0.0f);
         B.cone(hook + osg::Vec3(0, 0, -0.155f * s), 0.125f * s, 0.125f * s, 0.025f * s, 6, iron, 0.0f);
         const osg::Vec3 g = hook + osg::Vec3(0, 0, -0.355f * s);
         // material 3 = lantern glass (wood.frag): night-emissive warm glass as in the reference
@@ -755,8 +761,13 @@ namespace twPierDetail
                 const float px = X + side * PILE_OFF;
                 const float g = islandHeight(px, bz[bi]);
                 const float r = (bi == 0) ? 0.17f : 0.145f;
+                // mat 4 on the arch piles (bi == 0): wood.frag darkens that flat grey timber at
+                // night. The reference's arch pile is weathered wood (dark albedo); the port's flat
+                // 0.545 grey matched the sunlit day value (167 vs 168) but under the arch lantern it
+                // read 177..229 against the reference's 86..135 at the bottom-left of night-village.
                 B.cylinder(osg::Vec3(px, bz[bi], g - 1.2f), r, top - g + 1.2f, 8,
-                           osg::Vec4(osg::Vec3(0.545f, 0.490f, 0.410f) * (0.9f + 0.2f * u(rng)), 1), 0.0f);
+                           osg::Vec4(osg::Vec3(0.545f, 0.490f, 0.410f) * (0.9f + 0.2f * u(rng)), 1),
+                           (bi == 0) ? 4.0f : 0.0f);
                 if (needPost)
                     B.cylinder(osg::Vec3(px, bz[bi], top), r * 0.93f, 0.05f, 8, tone(0.95f), 0.0f);
             }
@@ -829,9 +840,20 @@ namespace twPierDetail
                 // eye
                 B.cylinder(osg::Vec3(X - 0.42f, zf, sy + 0.04f), 0.035f, 0.008f, 8, twCol::black, 0.0f);
             }
-            // a lantern hanging under each end of the beam (Pier.js:360)
+            // a lantern hanging under each end of the beam (Pier.js:360): hangLantern's chain of
+            // 0.1 m -> n = 3 links at 0.03 m pitch, so the lantern origin is hook.y - 0.09. The
+            // port used to hang it straight from the hook, 0.09 m / ~25 px too high; the reference
+            // glass sits at y 1182..1241 in the night village frame (chain links are the reference's
+            // 0.012 m torus / 0.0032 m tube, alternating planes).
             for (int s = -1; s <= 1; s += 2)
-                twProp::lantern(B, osg::Vec3(X + s * (PILE_OFF + 0.30f), az - 0.07f, by - 0.12f), 0.9f);
+            {
+                const osg::Vec3 hook(X + s * (PILE_OFF + 0.30f), az - 0.07f, by - 0.12f);
+                for (int k = 0; k < 3; ++k)
+                    B.ring(hook + osg::Vec3(0, 0, -0.012f - k * 0.03f),
+                           (k & 1) ? osg::Vec3(0, 1, 0) : osg::Vec3(1, 0, 0),
+                           0.012f, 0.0032f, 3, 6, twCol::iron, 0.0f);
+                twProp::lantern(B, hook + osg::Vec3(0, 0, -0.09f), 0.9f);
+            }
         }
 
         // ---- T-head outfitting (Pier.js:507). 40 m of water and 60 m of pier away from the title

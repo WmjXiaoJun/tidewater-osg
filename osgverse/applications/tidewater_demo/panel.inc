@@ -87,9 +87,11 @@ static int     g_tab = 0;
 static int     g_scroll = 0;
 static int     g_contentH = 0, g_viewH = 0;
 static int     g_hover = -1, g_drag = -1;
+static int     g_press = -1;             // row under a held mouse button (hover/press feedback)
 static int     g_hoverPart = 0;          // sub-part of the hovered row (0 body, 1 track, 2 folder pill)
 static bool    g_collapsed = false;      // panel is folded into the small "画质设置 / 弹出" bar
 static int     g_hotChip = -1;
+static int     g_tabScroll[32] = { 0 };  // per-page scroll memory (Tab / click / hide+show)
 static int     g_dragY = 0, g_dragWinX = 0, g_dragWinY = 0;
 static bool    g_dragWin = false;
 static ULONG_PTR g_gdiToken = 0;
@@ -123,13 +125,14 @@ static int W_MINI(){ return (int)(232 * g_scale); }   // collapsed bar
 static int H_MINI(){ return (int)(46 * g_scale); }
 
 static const char* const kTabLabel[] = {
-    "海面", "海岸", "天空", "相机", "特效", "性能", "模拟", "调试", "音频"
+    "海面", "海岸", "天空", "相机", "特效", "性能", "模拟", "调试", "音频", "显示"
 };
 // English subtitles for the page header only; the tab strip is Chinese.
 static const char* const kTabLabelEn[] = {
-    "Ocean", "Shore", "Sky", "Camera", "Effects", "Performance", "Sim", "Debug", "Audio"
+    "Ocean", "Shore", "Sky", "Camera", "Effects", "Performance", "Sim", "Debug", "Audio",
+    "Display"
 };
-static const int kTabCount = 9;
+static const int kTabCount = 10;   // Wave 14 (ux5): + 显示 / Display page
 
 static std::wstring widen(const char* s)
 {
@@ -185,6 +188,8 @@ static void formatValue(const Item& it, char* out, size_t n)
     case 7: std::snprintf(out, n, "%.3f%s%s", v, u, it.unit); break;
     case 9: std::snprintf(out, n, "%d m", (int)std::floor(v + 0.5f)); break;
     case 10: std::snprintf(out, n, "%d", (int)std::floor(v + 0.5f)); break;
+    case 11: std::snprintf(out, n, "%.2f×", v); break;   // sensitivity / throttle / steer
+    case 12: std::snprintf(out, n, "%.1f×", v); break;   // camera ease / chase follow
     default: std::snprintf(out, n, "%.2f%s%s", v, u, it.unit); break;
     }
 }
@@ -334,7 +339,7 @@ static void drawIcon(Graphics& g, int id, RectF r, const Color& col)
         g.DrawLine(&pen, (REAL)(r.X + s * 0.26f), (REAL)cy,
                    (REAL)(r.X + s * 0.08f), (REAL)(cy + s * 0.18f));
         break;
-    default: // audio: speaker body + two sound waves
+    case 8: // audio: speaker body + two sound waves
     {
         GraphicsPath p;
         p.AddLine(r.X + s * 0.10f, cy - s * 0.14f, r.X + s * 0.28f, cy - s * 0.14f);
@@ -348,6 +353,15 @@ static void drawIcon(Graphics& g, int id, RectF r, const Color& col)
         g.DrawArc(&pen, r.X + s * 0.40f, cy - s * 0.42f, s * 0.58f, s * 0.84f, -48.0f, 96.0f);
     }
     break;
+    case 9: // display: a monitor with a stand
+        strokeRound(g, RectF(r.X + s * 0.06f, cy - s * 0.36f, s * 0.88f, s * 0.56f),
+                    s * 0.10f, col, 1.5f);
+        g.DrawLine(&pen, (REAL)cx, (REAL)(cy + s * 0.20f), (REAL)cx, (REAL)(cy + s * 0.40f));
+        g.DrawLine(&pen, (REAL)(cx - s * 0.24f), (REAL)(cy + s * 0.40f),
+                   (REAL)(cx + s * 0.24f), (REAL)(cy + s * 0.40f));
+        break;
+    default:
+        break;
     }
 }
 
@@ -507,6 +521,18 @@ static void resizeToPage()
 
 static void layout()
 {
+    // Clamp the scroll BEFORE building the hit list: painting the rows of the previous layout
+    // offset with a freshly-clamped scroll left one blank frame when the wheel ran past the end
+    // (the first layout after an overscroll built its hits with the old, too-large scroll).
+    {
+        RECT rc0;
+        GetClientRect(g_win, &rc0);
+        g_viewH = rc0.bottom - HDR() - TABROW() - PAGEHDR() - FOOT() - (int)(6 * g_scale);
+        const int wantH0 = pageHeight(g_tab) + (int)(10 * g_scale);
+        const int maxS0 = (wantH0 > g_viewH) ? (wantH0 - g_viewH) : 0;
+        if (g_scroll > maxS0) g_scroll = maxS0;
+        if (g_scroll < 0) g_scroll = 0;
+    }
     g_hits.clear();
     g_cards.clear();
     const int begin = g_tabFirst[g_tab];
@@ -598,6 +624,31 @@ static void layout()
 static void invalidate();
 static bool panelScriptClick(int id);
 
+// Wave 14 (ux5): the panel is a WS_CHILD of the game window, so its position is in the host's
+// client coordinates. The creation call computed the top-right anchor from the client width at
+// that moment; fullscreen (2400x1350 -> 2560x1440) or a resolution preset (1600x900 -> 2560x1440)
+// changes the client width without moving the child, which left the card 132-500 px left of the
+// right edge (and clipped at the smaller sizes). apply() calls this whenever the client size
+// changed, and expand/show call it before resizeToPage().
+static void panelFollowHost()
+{
+    if (!g_win || g_dragWin) return;
+    HWND host = GetParent(g_win);
+    if (!host) return;
+    RECT hc;
+    if (!GetClientRect(host, &hc) || hc.right <= 0) return;
+    RECT wrc;
+    GetWindowRect(g_win, &wrc);
+    POINT org = { 0, 0 };
+    ClientToScreen(host, &org);
+    const int cardW = g_collapsed ? W_MINI() : W();
+    const int wantX = std::max(8, (int)hc.right - (int)(28 * g_scale) - cardW);
+    const int wantY = (int)(24 * g_scale);
+    if (wrc.left - org.x != wantX || wrc.top - org.y != wantY)
+        SetWindowPos(g_win, 0, wantX, wantY, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 // Fold the whole card into the small bar that the top-bar 关闭 (and ×) shows. The window stays
 // visible: the bar itself carries the 弹出 button, so the panel is one click away.
 static void panelCollapse()
@@ -618,6 +669,7 @@ static void panelExpand()
     if (!g_win || !g_collapsed) return;
     g_collapsed = false;
     g_hover = -1; g_hoverPart = 0;
+    panelFollowHost();
     resizeToPage();
     layout();
     invalidate();
@@ -629,6 +681,7 @@ static void panelShowExpanded()
 {
     if (!g_win) return;
     if (g_collapsed) { g_collapsed = false; g_hover = -1; g_hoverPart = 0; }
+    panelFollowHost();
     ShowWindow(g_win, SW_SHOWNOACTIVATE);
     resizeToPage();
     layout();
@@ -648,6 +701,7 @@ static void panelFoldAll(bool open)
     }
     if (!changed) return;
     g_scroll = 0;
+    if (g_tab >= 0 && g_tab < 32) g_tabScroll[g_tab] = 0;
     resizeToPage();
     layout();
     invalidate();
@@ -799,7 +853,11 @@ static void paint()
                 const Color ic = active ? C_AQUA : (hot ? C_TEXT : C_FAINT);
                 const float iconS = (active ? 13.0f : 11.0f) * g_scale;
                 const std::wstring lbl = widen(kTabLabel[t]);
-                const float textW = (float)lbl.size() * 12.5f * g_scale;
+                // 10 tabs in 536 px: the inactive slots are 48 px wide. 12.5 px CJK glyphs do not
+                // fit there (2 chars + icon + gaps > 48), which GDI+ trimmed to "海..." — use the
+                // 10.5 px font for inactive tabs so every label shows its full two characters; the
+                // active tab keeps the 12.5 px font in its 78 px pill.
+                const float textW = (float)lbl.size() * (active ? 12.5f : 10.5f) * g_scale;
                 if (active)
                 {
                     drawIcon(g, t, RectF(x + 9 * g_scale, ir.Y + (ir.Height - iconS) * 0.5f,
@@ -813,7 +871,7 @@ static void paint()
                     const float contentWid = iconS + 3 * g_scale + textW;
                     const float x0 = x + (iw - contentWid) * 0.5f;
                     drawIcon(g, t, RectF(x0, ir.Y + (ir.Height - iconS) * 0.5f, iconS, iconS), ic);
-                    drawText(g, g_fNav, lbl,
+                    drawText(g, g_fSmall, lbl,
                              RectF(x0 + iconS + 3 * g_scale, ir.Y,
                                    iw - (x0 - x) - iconS - 4 * g_scale, ir.Height),
                              hot ? C_TEXT : C_DIM);
@@ -881,6 +939,22 @@ static void paint()
             const float rh = (float)(hh.rc.bottom - hh.rc.top);
             if (top > h || top + rh < HDR()) continue;
             const bool hot = (g_hover == hh.idx);
+            // Wave 14 (ux5) interaction feel: the row under the pointer / mouse button gets a
+            // subtle raised fill and an aqua left tick, so hover vs press vs idle is readable at a
+            // glance (the sliders additionally light their rail + value, see below).
+            const bool rowHot = hot && (g_hoverPart == 0 || g_hoverPart == 1);
+            const bool pressed = (g_press == hh.idx) || (g_drag == hh.idx);
+            if ((rowHot || pressed) && (it.kind == K_SLIDER || it.kind == K_TOGGLE
+                                        || it.kind == K_SELECT || it.kind == K_BUTTON
+                                        || it.kind == K_CHIPS))
+            {
+                fillRound(g, RectF(x - 4 * g_scale, top + 1 * g_scale,
+                                   cw + 8 * g_scale, rh - 2 * g_scale), 8 * g_scale,
+                          pressed ? Color(255, 29, 47, 58) : Color(255, 23, 34, 45));
+                SolidBrush tick(pressed ? C_AQUA : C_AQUA_D);
+                g.FillRectangle(&tick, x - 5 * g_scale, top + rh * 0.28f,
+                                2 * g_scale, rh * 0.44f);
+            }
 
             switch (it.kind)
             {
@@ -942,6 +1016,8 @@ static void paint()
             case K_SLIDER:
             {
                 const bool mod = isModified(it);
+                const bool dragging = (g_drag == hh.idx);
+                const bool trackHot = hot && g_hoverPart == 1;
                 const float ty = top + 34 * g_scale;
                 const float tw = cw;
                 drawText(g, g_fLabel, g_wlabel[hh.idx],
@@ -952,10 +1028,11 @@ static void paint()
                              C_SUN, StringAlignmentFar);
                 formatValueW(it, g_wvalue[hh.idx & 511]);
                 drawText(g, g_fValue, g_wvalue[hh.idx & 511], RectF(x, top, cw, 24 * g_scale),
-                         C_TEXT, StringAlignmentFar);
+                         (dragging || trackHot) ? C_AQUA : C_TEXT, StringAlignmentFar);
                 // rail
                 fillRound(g, RectF(x + 7 * g_scale, ty - 2 * g_scale,
-                                   tw - 14 * g_scale, 4 * g_scale), 2 * g_scale, C_TRACK);
+                                   tw - 14 * g_scale, 4 * g_scale), 2 * g_scale,
+                          (trackHot || dragging) ? Color(255, 52, 74, 88) : C_TRACK);
                 const float p = valueToPos(it);
                 const float fillW = (tw - 14 * g_scale) * p;
                 if (fillW > 0.5f)
@@ -975,9 +1052,9 @@ static void paint()
                 }
                 // thumb
                 const float kx = x + 7 * g_scale + (tw - 14 * g_scale) * p;
-                const bool dragging = (g_drag == hh.idx);
-                const float kr = (dragging ? 8.2f : (hot ? 7.1f : 6.6f)) * g_scale;
-                if (hot || dragging)
+                const float kr = (dragging ? 8.2f : (trackHot ? 7.6f : (hot ? 7.1f : 6.6f)))
+                               * g_scale;
+                if (hot || dragging || trackHot)
                 {
                     // opaque ring instead of an alpha halo: GDI+ does not blend low alphas into
                     // this DIB, so the "glow" is an aqua outline, which also reads sharper.
@@ -1008,7 +1085,9 @@ static void paint()
                 const float kx0 = sx + 3 * g_scale;
                 const float kx1 = sx + sw - 3 * g_scale - 14 * g_scale;
                 bool on = (it.b && *it.b);
-                fillRound(g, RectF(sx, sy, sw, shh), shh * 0.5f, on ? C_AQUA_D : C_TRACK);
+                fillRound(g, RectF(sx, sy, sw, shh), shh * 0.5f,
+                          on ? C_AQUA_D
+                             : ((hot || g_press == hh.idx) ? Color(255, 48, 68, 82) : C_TRACK));
                 if (on) fillRound(g, RectF(sx + sw * 0.5f, sy, sw * 0.5f, shh), shh * 0.5f, C_AQUA);
                 SolidBrush kb(on ? Color(255, 255, 255, 255) : Color(255, 217, 230, 234));
                 g.FillEllipse(&kb, (on ? kx1 : kx0) - 1 * g_scale, sy + 3 * g_scale,
@@ -1049,9 +1128,12 @@ static void paint()
             case K_BUTTON:
             {
                 RectF br(x, top + 5 * g_scale, cw, rh - 10 * g_scale);
-                fillRound(g, br, 9 * g_scale, hot ? Color(255, 40, 58, 68) : C_FILL2);
-                strokeRound(g, br, 9 * g_scale, hot ? C_AQUA_D : C_LINE, 1.0f);
-                drawText(g, g_fLabel, g_wlabel[hh.idx], br, hot ? C_TEXT : C_DIM,
+                const bool btnHot = hot || g_press == hh.idx;
+                fillRound(g, br, 9 * g_scale,
+                          (g_press == hh.idx) ? Color(255, 34, 70, 72)
+                                              : (btnHot ? Color(255, 40, 58, 68) : C_FILL2));
+                strokeRound(g, br, 9 * g_scale, btnHot ? C_AQUA_D : C_LINE, 1.0f);
+                drawText(g, g_fLabel, g_wlabel[hh.idx], br, btnHot ? C_TEXT : C_DIM,
                          StringAlignmentCenter);
                 break;
             }
@@ -1175,6 +1257,7 @@ static bool dumpAllTabs(const char* prefix)
 {
     if (!g_win) return false;
     std::string pre(prefix);
+    for (int t = 0; t < 32; ++t) g_tabScroll[t] = 0;
     char path[512];
     auto save = [&](const char* suffix)
     {
@@ -1282,9 +1365,42 @@ static bool dumpAllTabs(const char* prefix)
         g_tab = 0; g_scroll = 0; g_hover = -1; g_hoverPart = 0;
         resizeToPage(); layout(); paint(); save("popout");
     }
+    // Wave 14 (ux5): the new 显示 page. Hover + drag the 鼠标灵敏度 slider (rail/value light up),
+    // press the 全屏 button, and scroll the page to its bottom (960x540 scroll evidence).
+    {
+        g_tab = kTabCount - 1; g_scroll = 0; g_drag = -1; g_press = -1; g_hover = -1;
+        g_hoverPart = 0;
+        resizeToPage(); layout();
+        int target = -1, full = -1;
+        for (int i = g_tabFirst[g_tab]; i < g_tabFirst[g_tab + 1]; ++i)
+        {
+            if (g_items[i].kind == K_SLIDER && target < 0
+                && std::strstr(g_items[i].label, "灵敏度")) target = i;
+            if (g_items[i].kind == K_TOGGLE && full < 0
+                && std::strstr(g_items[i].label, "全屏")) full = i;
+        }
+        if (target >= 0)
+        {
+            // Scroll so the 操作手感 group is on screen at 960x540, then hover/drag its first slider.
+            g_scroll = (int)(430 * g_scale);
+            layout();
+            g_hover = target; g_hoverPart = 1; paint(); save("display_hover");
+            g_drag = target; g_hoverPart = 1; paint(); save("display_active");
+            g_drag = -1; g_hover = -1; g_hoverPart = 0;
+        }
+        if (full >= 0)
+        {
+            g_scroll = 0; layout(); g_hover = -1; g_hoverPart = 0;
+            g_press = full; paint(); save("display_press"); g_press = -1;
+        }
+        g_scroll = 100000; layout(); g_hover = -1; g_hoverPart = 0; paint(); save("display_bottom");
+        g_scroll = 0; g_tab = 0; g_hover = -1; g_hoverPart = 0;
+        resizeToPage(); layout();
+    }
     OSG_NOTICE << "[Tidewater] panel dumped: " << pre << "_tab0.." << (kTabCount - 1) << ".png"
                << " + hover/active + hover_close/pagepop/pageclose/folderpill + folderclosed/open"
-               << " + pageclosed/open + mini/mini_hover + popout" << std::endl;
+               << " + pageclosed/open + mini/mini_hover + popout + display_hover/active/press/bottom"
+               << std::endl;
     return true;
 }
 
@@ -1343,8 +1459,12 @@ static int hitTest(int x, int y, int* part)
 
 static void switchTab(int t)
 {
+    if (t < 0 || t >= kTabCount) return;
+    // Wave 14 (ux5): remember where each page was scrolled, so Tab / tab clicks come back to the
+    // same place (and the last page + scroll survive hiding / collapsing the panel).
+    if (g_tab >= 0 && g_tab < 32) g_tabScroll[g_tab] = g_scroll;
     g_tab = t;
-    g_scroll = 0;
+    g_scroll = (t >= 0 && t < 32) ? g_tabScroll[t] : 0;
     g_hover = -1;
     g_hoverPart = 0;
     resizeToPage();
@@ -1541,11 +1661,18 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_dragWinX = x; g_dragWinY = y;
             return 0;
         }
+        {
+            // Pressed-row feedback for the real mouse path (TW_PANELACT clicks skip this, so a
+            // scripted click never leaves a row stuck in the pressed state).
+            const int idx = hitTest(x, y, 0);
+            if (idx >= 0 && idx < (int)g_items.size()) g_press = idx;
+        }
         panelClickAt(x, y);
         return 0;
     }
     case WM_LBUTTONUP:
         if (g_drag >= 0) { g_drag = -1; }
+        g_press = -1;
         g_dragWin = false;
         ReleaseCapture();
         invalidate();

@@ -129,10 +129,13 @@ namespace twStall
         // back wall (boards face the interior), side walls (boards face out), counter front. The
         // counter front takes the least direct light and sits over its own shaded ground, so it is
         // darker than the side walls (the reference's front reads ~0.13 sRGB, its left side ~0.40).
-        boardsY(-0.815f, 0.015f, -hw, hw, 0.04f, 2.06f, 8, 0.84f, 1.0f, 0.50f);
+        // Wave 14: plank counts raised to the reference WALL/DECK board scale (its planked wall
+        // reads ~12-14 rows over the 2.05 m back wall; the port's 8 boards / 25 cm read as big
+        // slats against the reference's dense weathered planks). Back 15, sides 8, counter 8.
+        boardsY(-0.815f, 0.015f, -hw, hw, 0.04f, 2.06f, 15, 0.84f, 1.0f, 0.50f);
         for (int s = -1; s <= 1; s += 2)
-            boardsX(s * 1.30f, 0.015f, -0.775f, 0.775f, 0.04f, 1.06f, 4, 0.90f, (float)s, 0.50f);
-        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 5, 0.72f, 1.0f, 0.50f);
+            boardsX(s * 1.30f, 0.015f, -0.775f, 0.775f, 0.04f, 1.06f, 8, 0.90f, (float)s, 0.50f);
+        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 8, 0.72f, 1.0f, 0.50f);
         for (int s = -1; s <= 1; s += 2)
             B.box(osg::Vec3(s * 1.24f, 0.84f, 0.53f), osg::Vec3(0.04f, 0.015f, 0.49f),
                   plank(0.78f * 0.42f), 1.0f);
@@ -171,14 +174,19 @@ namespace twStall
         }
 
         // ---- the fish box of crushed ice on the counter (FishStand.js:257-272)
+        // Wave 14: the reference's fish box is DECK layer (weathered planks, mean sRGB ~80,67,59),
+        // not a raw planks; the port's plank() box read 120,100,73 at 21 h against the reference's
+        // dark box (20..56), the biggest remaining Joe-stall error. deckK = the same DECK albedo
+        // the counter top uses. The ice bed is dimmed too: the reference's crushed ice has small
+        // bright fish/chunk peaks (p90 86) over a dark box, the port's whole bed read ~95-158.
         const float bx = 0.55f, bz = 0.86f, b0 = 1.045f, bh = 0.25f, bw = 0.98f, bd = 0.54f, t = 0.025f;
-        B.box(osg::Vec3(bx, bz, b0 + 0.0125f), osg::Vec3(bw * 0.5f, bd * 0.5f, 0.0125f), plank(0.95f), 0.0f);
+        B.box(osg::Vec3(bx, bz, b0 + 0.0125f), osg::Vec3(bw * 0.5f, bd * 0.5f, 0.0125f), deckK(0.95f), 0.0f);
         for (int s = -1; s <= 1; s += 2)
         {
             B.box(osg::Vec3(bx, bz + s * (bd * 0.5f - t * 0.5f), b0 + bh * 0.5f),
-                  osg::Vec3(bw * 0.5f, t * 0.5f, bh * 0.5f), plank(0.92f), 1.0f);
+                  osg::Vec3(bw * 0.5f, t * 0.5f, bh * 0.5f), deckK(0.92f), 1.0f);
             B.box(osg::Vec3(bx + s * (bw * 0.5f - t * 0.5f), bz, b0 + bh * 0.5f),
-                  osg::Vec3(t * 0.5f, bd * 0.5f - t, bh * 0.5f), plank(0.92f), 2.0f);
+                  osg::Vec3(t * 0.5f, bd * 0.5f - t, bh * 0.5f), deckK(0.92f), 2.0f);
         }
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2)
@@ -202,7 +210,7 @@ namespace twStall
                 for (int j = 0; j < nz; ++j)
                 {
                     const osg::Vec3 n = osg::Vec3(0, 0, 1);
-                    const osg::Vec4 col(0.62f, 0.70f, 0.73f, 1);
+                    const osg::Vec4 col(0.36f, 0.41f, 0.44f, 1);
                     const int i0 = B.mesh.addVertex(P[i * (nz + 1) + j], n, col, osg::Vec3(0, 0, 1));
                     const int i1 = B.mesh.addVertex(P[(i + 1) * (nz + 1) + j], n, col, osg::Vec3(1, 0, 1));
                     const int i2 = B.mesh.addVertex(P[(i + 1) * (nz + 1) + j + 1], n, col, osg::Vec3(1, 1, 1));

@@ -392,14 +392,22 @@ static void update(const osg::Vec3& eye)
 // into big dark sheets at the 150-300 m hillside distances of the village/aerial views, so the
 // shadow map now receives the crown's clumped, gapped silhouette instead. Palms get real leaf
 // shadows from their alpha-cutout cards instead (shadow_alpha), so they are not in the proxy.
-// TW_CANOPYPROXY=0 skips it (A/B).
+// Wave 14 (forest5): DEFAULT OFF. With the canopy carpet restored in createTerrain (see
+// tidewater_main.cpp) the whole-forest proxy over-shadows the hillside: it makes the far crowns
+// and the slope under them receive tree shadows, while in the reference every tree beyond the
+// 65 m near range is a view-aligned billboard and casts none -- so the 150-300 m forest came out
+// ~15-25 RGB too dark in village/aerial/tLowSun, and the headland grove in swashAbove threw a
+// shadow sheet across the sand. Same-exe A/B (2560, carpet on, proxy on -> off): village
+// 30.59/0.4720 -> 30.23/0.4745, tLowSun 27.71/0.5576 -> 27.40/0.5597, swashAbove 31.87/0.5397 ->
+// 30.94/0.5410, palms 30.95/0.6547 -> 30.87/0.6552; aerial 26.80/0.4321 -> 26.90/0.4370
+// (RMSE +0.10, SSIM +0.0049). TW_CANOPYPROXY=1 restores the proxy for A/B; =0 is still off.
 static osg::ref_ptr<osg::Group> g_proxy;
 static osg::Node* shadowProxyNode() { return g_proxy.get(); }
 
 static osg::Group* buildShadowProxy()
 {
     const char* cp = std::getenv("TW_CANOPYPROXY");
-    if (cp && cp[0] == '0') return NULL;
+    if (!cp || cp[0] != '1') return NULL;
     twGen::canopy::buildLobeTable(g_lobeTable);
     struct Accum
     {

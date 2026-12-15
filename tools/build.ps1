@@ -1,4 +1,7 @@
 # Build osgVerse_Tidewater and sync runtime shaders.
+# Works in two layouts (auto-detected by tools/_layout.ps1):
+#   overlay  (this repo: osgverse/ engine snapshot + port, build/verse)
+#   upstream (osgVerse worktree / gitee PR branch: applications/tidewater_demo, build/)
 # Serializes builds with a directory lock under tmp/ so parallel agents do not race MSBuild.
 #
 #   pwsh -ExecutionPolicy Bypass -File tools/build.ps1
@@ -11,7 +14,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
-$lock = Join-Path $root 'tmp\build.lock'
+. (Join-Path $PSScriptRoot '_layout.ps1')
+$lay = Get-TwLayout -Root $root
+New-Item -ItemType Directory -Force -Path (Split-Path $lay.Lock) | Out-Null
+$lock = $lay.Lock
 $waited = 0
 while ($true) {
     try {
@@ -46,8 +52,8 @@ while ($true) {
 }
 try {
     $syncShaders = {
-        $src = Join-Path $root 'osgverse\assets\shaders\tidewater'
-        $dst = Join-Path $root 'build\verse\shaders\tidewater'
+        $src = $lay.ShaderSrc
+        $dst = $lay.Shaders
         if (Test-Path $src) {
             New-Item -ItemType Directory -Force -Path $dst | Out-Null
             Copy-Item (Join-Path $src '*') $dst -Force
@@ -55,12 +61,21 @@ try {
     }
     & $syncShaders
     if (-not $SyncOnly) {
-        $out = & cmake --build (Join-Path $root 'build\verse') --config Release --target $Target 2>&1
+        if ($lay.Layout -eq 'upstream' -and -not (Test-Path (Join-Path $lay.BuildDir 'CMakeCache.txt'))) {
+            if (-not $lay.OsgDir) { Write-Output "upstream layout: set OSG_ROOT (or provide build/sdk) before the first configure"; exit 2 }
+            $cfg = @('-S', $root, '-B', $lay.BuildDir, '-G', 'Visual Studio 18 2026', '-A', 'x64',
+                     "-DOSG_ROOT=$($lay.OsgDir)", "-DCMAKE_INSTALL_PREFIX=$(Join-Path $lay.BuildDir 'sdk')",
+                     '-DVERSE_BUILD_WITH_QT=OFF', '-DVERSE_BUILD_WITH_CUDA=OFF')
+            if (-not $Quiet) { Write-Output ("configuring: cmake " + ($cfg -join ' ')) }
+            & cmake @cfg 2>&1 | Select-Object -Last 6 | ForEach-Object { if (-not $Quiet) { Write-Output $_ } }
+            if ($LASTEXITCODE -ne 0) { Write-Output "CONFIGURE FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }
+        }
+        $out = & cmake --build $lay.BuildDir --config Release --target $Target 2>&1
         $code = $LASTEXITCODE
         $tail = $out | Select-Object -Last 8
         if (-not $Quiet) { $tail | ForEach-Object { Write-Output $_ } }
         if ($code -ne 0) { Write-Output "BUILD FAILED ($code)"; exit $code }
-        $exe = Join-Path $root 'build\verse\bin\osgVerse_Tidewater.exe'
+        $exe = $lay.Exe
         if (Test-Path $exe) {
             $fi = Get-Item $exe
             Write-Output ("BUILD OK  exe={0}  {1}  {2}" -f $fi.Length, $fi.LastWriteTime, $exe)

@@ -327,6 +327,13 @@ void vlgWood(out VlgSurface s, vec3 Ng, vec2 uv0, vec4 data)
     // is ~+8.8% linear = the remaining -0.027 sRGB. White trim (pattern 0) and the gable (2) are
     // still untouched; the other cream lap wall (I) is a small back-row house.
     paintCol *= 1.0 + 0.47 * bright * mLap;
+    // Wave 14: the cream/white lap walls (C, the tall mid-row house) read ~10-15 sRGB too dark at
+    // 21 h away from their window glow (C upper wall by the lit window 101,83,70 vs 116,99,87;
+    // its far lap wall 9,9,13 vs 17,19,24). A night-only lift on the same low-chroma bright lap
+    // paint: the dark left hut (saturated yellow) and the teal right row keep their calibrated
+    // values, and twNight=0 leaves daylight untouched (a global vertical-face ambient lift was
+    // tried in tmp/m2/night5 and lost 0.05 RMSE: it over-brightened the left hut +2.3.
+    paintCol *= 1.0 + 0.55 * bright * mLap * clamp(twNight, 0.0, 1.0);
     // Yellow walls: under the blue sky fill their G/B run a little high (G +0.03); pull those two
     // channels back on the warm-yellow hue only so coral/pink/turquoise walls keep their match.
     float yel = smoothstep(0.30, 0.40, aTint.g - aTint.b)
@@ -445,10 +452,12 @@ void vlgWood(out VlgSurface s, vec3 Ng, vec2 uv0, vec4 data)
     float glassRough = mix(0.035 + Gl.r * 0.22 + Gl.g * 0.18 + Gl.b * 0.1 + frameDirt * 0.25,
                            0.32 + Gl.r * 0.15, isLantern);
     float nightOn = smoothstep(0.15, 0.75, twNight);
-    vec3 warm = vec3(1.0, 0.56, 0.24);
+    // Wave 14: the reference's window cores are a paler warm white (C upper window 241,218,185 vs
+    // the port's 233,207,171): pull the glow a little whiter (G 0.56->0.60, B 0.24->0.29) and +3%.
+    vec3 warm = vec3(1.0, 0.60, 0.29);
     float center = 1.0 - smoothstep(0.1, 0.75, abs(uvm.x - 0.5) * 1.4 + abs(uvm.y - 0.62));
     vec3 winGlow = mix(warm * (center * 0.6 + 0.5), (aTint * 0.5 + warm * 0.5) * (folds * 0.3 + 0.45), curtain)
-                 * (vlgHash21(seed, 3.1) * 0.5 + 0.75) * 3.2 * (1.0 - Gl.r * 0.25);
+                 * (vlgHash21(seed, 3.1) * 0.5 + 0.75) * 3.4 * (1.0 - Gl.r * 0.25);
     float flicker = sin(time * 9.0 + seed * 40.0) * sin(time * 5.3 + seed * 13.0) * 0.12 + 0.9;
     vec3 lanternGlow = vec3(1.0, 0.64, 0.3) * 6.0 * flicker;
     vec3 glassEmissive = mix(winGlow, lanternGlow, isLantern) * nightOn * max(weather, isLantern);

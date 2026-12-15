@@ -159,6 +159,7 @@ static bool nearBoat()
 static void boardBoat()
 {
     State& s = g_s;
+    lockE();                    // Wave 14 (ux5): a double-tapped E must not chain into a 2nd action
     s.mode = 2;
     s.deckPos = kBoardPoint;
     s.deckVel.set(0.0f, 0.0f, 0.0f);
@@ -166,6 +167,7 @@ static void boardBoat()
     s.deckGrounded = true;
     s.ashoreValid = false;
     s.ashoreT = 0.0f;
+    s.ashoreGrace = 0.0f;
     s.velocity.set(0.0f, 0.0f, 0.0f);
     s.camYValid = false;
     s.bob = s.stepDist = 0.0f;
@@ -182,6 +184,7 @@ static void boardBoat()
 static void takeHelm()
 {
     State& s = g_s;
+    lockE();
     s.mode = 3;
     twBoat::beginDriving();
     s.camMode = 1;
@@ -198,6 +201,7 @@ static void takeHelm()
 static void leaveHelm()
 {
     State& s = g_s;
+    lockE();
     twBoat::stopDriving();
     s.mode = 2;
     s.deckPos.set(kHelmX + 0.45f, kDeckY, kSeatZ - 0.1f);
@@ -207,6 +211,7 @@ static void leaveHelm()
     s.deckGrounded = true;
     s.ashoreValid = false;
     s.ashoreT = 0.0f;
+    s.ashoreGrace = 0.0f;
     s.camYValid = false;
     s.prompt[0] = 0;
     s.position = twBoat::localFromBoat(s.deckPos);
@@ -280,6 +285,7 @@ static bool findAshore()
 static void exitBoat(bool ashore, int side = 0)
 {
     State& s = g_s;
+    lockE();
     if (s.mode == 3) twBoat::stopDriving();
     if (s.mode == 3 || s.mode == 2) twBoat::clearPlayerControl();
     if (twBoat::distToDock() < 14.0f && twBoat::speed() < 1.5f) twBoat::moorHere();
@@ -319,6 +325,7 @@ static void exitBoat(bool ashore, int side = 0)
     }
     s.ashoreValid = false;
     s.ashoreT = 0.0f;
+    s.ashoreGrace = 0.0f;
     s.camYValid = false;
     s.camOff = 0.0f; s.camOffV = 0.0f;
     s.bob = s.stepDist = 0.0f;
@@ -331,8 +338,8 @@ static void updateDeck(float dt, osg::Camera* cam)
     if (!twBoat::ready()) { s.mode = 0; return; }
     float dx = 0.0f, dy = 0.0f;
     g_in.consumeLook(dx, dy);
-    s.deckYaw -= dx * LOOK_SENS;
-    s.pitch = clampf(s.pitch + dy * LOOK_SENS, -PITCH_LIMIT, PITCH_LIMIT);
+    s.deckYaw -= lookDx(dx) * lookSens();
+    s.pitch = clampf(s.pitch + lookDy(dy) * lookSens(), -PITCH_LIMIT, PITCH_LIMIT);
 
     // movement in the boat frame (the camera base looks along +z at deckYaw 0)
     const float sy = std::sin(s.deckYaw), cy = std::cos(s.deckYaw);
@@ -420,12 +427,30 @@ static void updateDeck(float dt, osg::Camera* cam)
     if (s.ashoreT <= 0.0f)
     {
         s.ashoreT = 0.25f;
-        s.ashoreValid = (twBoat::speed() < 2.5f) ? findAshore() : false;
+        const bool ok = (twBoat::speed() < 2.5f) ? findAshore() : false;
+        if (ok)
+        {
+            s.ashoreValid = true;
+            s.ashoreGrace = 0.60f;      // hold the cached exit across a single 0.25 s probe miss
+        }
+        else if (s.ashoreValid && s.ashoreGrace > 0.0f && twBoat::speed() < 2.0f
+                 && std::hypot(p.x() - s.ashoreEp.x(), p.z() - s.ashoreEp.z()) < 1.3f)
+        {
+            // Wave 14 (ux5): the boat's bob can make one probe miss while the player is still
+            // standing at a valid rail; without this grace the prompt flipped to "E Jump overboard"
+            // for 0.25 s and a quick E jumped instead of stepping ashore.
+            s.ashoreGrace -= 0.25f;
+        }
+        else
+        {
+            s.ashoreValid = false;
+            s.ashoreGrace = 0.0f;
+        }
     }
     if (nearHelm)
     {
         setPrompt("E Take the helm");
-        if (g_in.hit(K_E)) { takeHelm(); return; }
+        if (ePressed()) { takeHelm(); return; }
     }
     else
     {
@@ -434,7 +459,7 @@ static void updateDeck(float dt, osg::Camera* cam)
         {
             atRail = true;
             setPrompt("E Step ashore");
-            if (g_in.hit(K_E)) { exitBoat(true); return; }
+            if (ePressed()) { exitBoat(true); return; }
         }
         else
         {
@@ -447,7 +472,7 @@ static void updateDeck(float dt, osg::Camera* cam)
             if (atRail)
             {
                 setPrompt("E Jump overboard");
-                if (g_in.hit(K_E)) { exitBoat(false, p.x() >= 0.0f ? 1 : -1); return; }
+                if (ePressed()) { exitBoat(false, p.x() >= 0.0f ? 1 : -1); return; }
             }
         }
     }
@@ -473,7 +498,7 @@ static void updateBoat(float dt, osg::Camera* cam)
         OSG_NOTICE << "[Tidewater] player: boat camera -> "
                    << (s.camMode == 1 ? "helm (1st person)" : "chase (3rd person)") << std::endl;
     }
-    if (!s.bench && g_in.hit(K_E))
+    if (!s.bench && ePressed())
     {
         leaveHelm();
         return;
@@ -487,6 +512,10 @@ static void updateBoat(float dt, osg::Camera* cam)
         if (g_in.down(K_S)) throttle = -0.6f;
         if (g_in.down(K_A)) steer += 1.0f;
         if (g_in.down(K_D)) steer -= 1.0f;
+        // Wave 14 (ux5): response multipliers. 1.0 reproduces the values above exactly (a no-op in
+        // float arithmetic); the clamps only matter when the user raises them above 1.0.
+        throttle = clampf(throttle * tw_tune::g_v.boatThrottle, -1.0f, 1.2f);
+        steer = clampf(steer * tw_tune::g_v.boatSteer, -1.5f, 1.5f);
         twBoat::setPlayerControl(throttle, steer);
         setPrompt("E Leave helm  |  V camera");
     }
@@ -499,8 +528,8 @@ static void updateBoat(float dt, osg::Camera* cam)
     if (s.camMode == 1)
     {
         // helm: first person at the wheel, head partially stabilised against roll/pitch
-        s.helmYaw = clampf(s.helmYaw - dx * LOOK_SENS, -2.2f, 2.2f);
-        s.helmPitch = clampf(s.helmPitch + dy * LOOK_SENS, -1.2f, 1.0f);
+        s.helmYaw = clampf(s.helmYaw - lookDx(dx) * lookSens(), -2.2f, 2.2f);
+        s.helmPitch = clampf(s.helmPitch + lookDy(dy) * lookSens(), -1.2f, 1.0f);
         const osg::Vec3 eyeLocal = twBoat::localFromBoat(kHelmEye);
         setCamFromBase(cam, eyeLocal, deckBase(), s.helmYaw, s.helmPitch);
         s.camY = eyeLocal.z();
@@ -508,8 +537,9 @@ static void updateBoat(float dt, osg::Camera* cam)
     else
     {
         // chase: orbit behind the boat; gently swings behind when moving (Player.js:769-802)
-        s.orbitYaw -= dx * 0.003f;
-        s.orbitPitch = clampf(s.orbitPitch - dy * 0.003f, -0.05f, 1.2f);
+        s.orbitYaw -= lookDx(dx) * 0.003f * tw_tune::g_v.mouseSens;
+        s.orbitPitch = clampf(s.orbitPitch - lookDy(dy) * 0.003f * tw_tune::g_v.mouseSens,
+                              -0.05f, 1.2f);
         if (twBoat::speed() > 2.0f && std::fabs(dx) < 0.5f)
         {
             const float behind = twBoat::heading() + (float)M_PI;
@@ -525,7 +555,7 @@ static void updateBoat(float dt, osg::Camera* cam)
         osg::Vec3 want = refToLocal(targetRef + offRef * s.orbitDist);
         want.z() = std::max(want.z(), s.waterH + 0.7f);
         if (!s.camInit) { s.camPos = want; s.camInit = true; }
-        const float k = 1.0f - std::exp(-dt * 6.0f);
+        const float k = 1.0f - std::exp(-dt * tw_tune::g_v.chaseFollow);
         s.camPos += (want - s.camPos) * k;
         cam->setViewMatrixAsLookAt(osg::Vec3d(s.camPos.x(), s.camPos.y(), s.camPos.z()),
                                    osg::Vec3d(targetL.x(), targetL.y(), targetL.z()),
@@ -545,7 +575,7 @@ static void bench(int which)
     s.camYValid = false;
     s.camOff = 0.0f; s.camOffV = 0.0f;
     s.bob = s.stepDist = 0.0f;
-    s.ashoreValid = false; s.ashoreT = 0.0f;
+    s.ashoreValid = false; s.ashoreT = 0.0f; s.ashoreGrace = 0.0f;
     s.surface = 3;
     if (which == 1)
     {

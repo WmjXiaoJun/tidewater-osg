@@ -317,6 +317,27 @@ struct Values
     // TW_* value.
     float masterVolume = 1.0f;    // TW_MASTER 0..1
     bool  muted        = false;   // TW_MUTE
+    // ---- 显示 Display (Wave 14, ux5): live window state, refreshed from twWindow by cbDisplaySync
+    // (main's glue). These are NOT persisted: --shot never reads or writes a settings file, so the
+    // still hash stays deterministic. fullscreen/vsync mirror the real window; win/out/desk are
+    // read-only info rows.
+    bool  fullscreen  = false;    // 全屏（默认窗口化 = 现状）
+    bool  vsync       = false;    // 垂直同步（默认关 = 现状；TW_VSYNC=1 启动时由 glue 同步为开）
+    bool  showHud     = true;     // HUD 完整卡片（默认开 = 现状）
+    bool  showFps     = true;     // 帧率/CPU 浮层（默认开 = 现状；--shot 不进 shell）
+    int   winW = 0, winH = 0;     // 当前 client 尺寸
+    int   outW = 0, outH = 0;     // 当前内部输出尺寸
+    int   deskW = 0, deskH = 0;   // 主显示器尺寸
+    bool  dispReady = false;      // twWindow ready()
+    // ---- 操作手感 Feel (Wave 14, ux5): every default below is EXACTLY the pre-Wave-14 behaviour,
+    // so a default run (and every --shot) is unchanged.
+    float mouseSens    = 1.0f;    // 0.4..2.5 x LOOK_SENS (1.0 = old behaviour)
+    bool  invertY      = false;   // 反转 Y（默认关）
+    bool  invertX      = false;   // 反转 X（默认关）
+    float eyeSpring    = 6.0f;    // 镜头升降平滑 = EYE_SPRING (6.0 = old behaviour)
+    float boatThrottle = 1.0f;    // 船油门响应倍率（1.0 = W 0.7 / Shift+W 1.0）
+    float boatSteer    = 1.0f;    // 船转向响应倍率（1.0 = A/D +/-1.0）
+    float chaseFollow  = 6.0f;    // 追尾相机跟随 = exp(-dt*6) (6.0 = old behaviour)
 };
 static Values g_v;
 static Values g_defaults;   // captured after construction, for Reset
@@ -425,6 +446,13 @@ static void (*cbReset)() = 0;
 static void (*cbFreeCam)() = 0;
 // Audio tab sync, implemented in shell.inc (after audio.inc); apply() calls it every frame.
 static void (*cbAudioSync)() = 0;
+// Display/window glue (Wave 14, ux5): declared here, assigned in tidewater_main.cpp next to
+// cbFov/cbFreeCam (the glue calls twWindow::* from window.inc). The panel only ever talks to these,
+// so a build without window.inc still compiles and the display rows simply show "—".
+static void (*cbSetResolution)(int, int) = 0;   // twWindow::setResolution
+static void (*cbSetFullscreen)(bool) = 0;       // twWindow::setFullscreen
+static bool (*cbSetVSync)(bool) = 0;            // twWindow::setVSync -> applied?
+static void (*cbDisplaySync)() = 0;             // read twWindow state into g_v.fullscreen/vsync/win/out/desk
 
 // ---------------------------------------------------------------------------- environment
 // Every TW_* this build accepts as a *value* seeds the same field the panel edits. Called once at
@@ -498,6 +526,13 @@ static void readEnv()
         { "TW_MOON",        &g_v.moonGain },
         { "TW_NIGHTFILL",   &g_v.nightFill },
         { "TW_LOCAL_STRENGTH", &g_v.localStrength },
+        // Wave 14 (ux5): feel knobs. All neutral values = the old behaviour; used for A/B evidence.
+        { "TW_FOV",         &g_v.fov },
+        { "TW_MOUSESENS",   &g_v.mouseSens },
+        { "TW_EYESPRING",   &g_v.eyeSpring },
+        { "TW_BOATTHROTTLE", &g_v.boatThrottle },
+        { "TW_BOATSTEER",   &g_v.boatSteer },
+        { "TW_CHASEFOLLOW", &g_v.chaseFollow },
     };
     for (size_t i = 0; i < sizeof(floats) / sizeof(floats[0]); ++i)
         if (const char* e = std::getenv(floats[i].name)) *floats[i].dst = (float)std::atof(e);
@@ -520,6 +555,9 @@ static void readEnv()
     if (const char* e = std::getenv("TW_BLOOMLEVELS")) g_v.bloomLevels = std::atoi(e);
     if (const char* e = std::getenv("TW_MASTER"))     g_v.masterVolume = (float)std::atof(e);
     if (const char* e = std::getenv("TW_MUTE"))       g_v.muted = (std::atoi(e) != 0);
+    if (const char* e = std::getenv("TW_INVERTX"))    g_v.invertX = (std::atoi(e) != 0);
+    if (const char* e = std::getenv("TW_INVERTY"))    g_v.invertY = (std::atoi(e) != 0);
+    if (const char* e = std::getenv("TW_HUD"))        { g_v.showHud = (e[0] != '0'); g_v.showFps = (e[0] != '0'); }
     if (const char* e = std::getenv("TW_P8_TIDE"))    g_v.p8Tide = (float)std::atof(e);
     if (const char* e = std::getenv("TW_NOSCENECOPY")) g_v.noSceneCopy = (e[0] == '1');
     if (const char* e = std::getenv("TW_NOGBUF"))      g_v.noGbuf = (e[0] == '1');
@@ -713,6 +751,108 @@ static const char* infoClock()
     return b;
 }
 
+// ---- Wave 14 (ux5): 显示 / 操作手感 helpers --------------------------------------------------
+// Resolution presets the panel offers (all 16:9). twWindow::setResolution() takes the client size;
+// fullscreen is the desktop (2560x1440 here) and the internal output is fixed at the desktop size in
+// interactive mode, so only the present size changes (perf4's window.inc).
+static const int kResPresets[5][2] = {
+    { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2400, 1350 }, { 2560, 1440 }
+};
+static const int kResCount = 5;
+static int g_resSel = -1;
+
+static const char* infoWindow()
+{
+    static char b[64];
+    if (g_v.winW > 0 && g_v.winH > 0)
+        std::snprintf(b, sizeof(b), "%d x %d%s", g_v.winW, g_v.winH,
+                      g_v.fullscreen ? " (全屏)" : "");
+    else std::snprintf(b, sizeof(b), "--");
+    return b;
+}
+
+static const char* infoOutput()
+{
+    static char b[80];
+    if (g_v.outW > 0 && g_v.outH > 0)
+    {
+        if (g_renderW > 0 && (g_renderW != g_v.outW || g_renderH != g_v.outH))
+            std::snprintf(b, sizeof(b), "%d x %d (场景 %d x %d)", g_v.outW, g_v.outH,
+                          g_renderW, g_renderH);
+        else
+            std::snprintf(b, sizeof(b), "%d x %d", g_v.outW, g_v.outH);
+    }
+    else std::snprintf(b, sizeof(b), "--");
+    return b;
+}
+
+static const char* infoDesktop()
+{
+    static char b[40];
+    if (g_v.deskW > 0 && g_v.deskH > 0) std::snprintf(b, sizeof(b), "%d x %d", g_v.deskW, g_v.deskH);
+    else std::snprintf(b, sizeof(b), "--");
+    return b;
+}
+
+static const char* infoFpsCpu()
+{
+    static char b[48];
+    std::snprintf(b, sizeof(b), "%d fps / %.1f ms", (int)(g_fps + 0.5f), g_cpuMs);
+    return b;
+}
+
+static void syncResSel()
+{
+    int sel = -1;
+    for (int i = 0; i < kResCount; ++i)
+        if (g_v.winW == kResPresets[i][0] && g_v.winH == kResPresets[i][1]) { sel = i; break; }
+    g_resSel = sel;
+}
+
+static void applyResolution()
+{
+    if (g_resSel < 0 || g_resSel >= kResCount) return;
+    const int w = kResPresets[g_resSel][0], h = kResPresets[g_resSel][1];
+    if (cbSetResolution) cbSetResolution(w, h);
+    OSG_NOTICE << "[Tidewater] display: resolution -> " << w << "x" << h
+               << (cbSetResolution ? "" : " (no window glue)") << std::endl;
+}
+
+static void applyFullscreen()
+{
+    if (cbSetFullscreen) cbSetFullscreen(g_v.fullscreen);
+    OSG_NOTICE << "[Tidewater] display: fullscreen " << (g_v.fullscreen ? "on" : "off")
+               << (cbSetFullscreen ? "" : " (no window glue)") << std::endl;
+}
+
+static void applyVSync()
+{
+    bool ok = false;
+    if (cbSetVSync) ok = cbSetVSync(g_v.vsync);
+    if (!ok) g_v.vsync = false;
+    OSG_NOTICE << "[Tidewater] display: vsync " << (g_v.vsync ? "on" : "off")
+               << (ok ? "" : " (not applied)") << std::endl;
+}
+
+// "恢复默认手感": the neutral values that reproduce the pre-Wave-14 behaviour exactly. Display
+// (fullscreen / vsync) goes back to windowed / off; window size and all renderer settings stay.
+static void resetFeel()
+{
+    g_v.mouseSens = 1.0f;
+    g_v.invertX = false; g_v.invertY = false;
+    g_v.fov = 62.0f;
+    g_v.eyeSpring = 6.0f;
+    g_v.boatThrottle = 1.0f; g_v.boatSteer = 1.0f;
+    g_v.chaseFollow = 6.0f;
+    g_v.showHud = true; g_v.showFps = true;
+    if (cbFov) cbFov();
+    if (cbSetFullscreen) { g_v.fullscreen = false; cbSetFullscreen(false); }
+    if (cbSetVSync) { g_v.vsync = false; cbSetVSync(false); }
+    OSG_NOTICE << "[Tidewater] feel: reset to defaults (sens 1.00, FOV 62, invert off, "
+                  "eyeSpring 6.0, throttle/steer 1.0, chase 6.0, HUD/fps on, windowed, vsync off)"
+               << std::endl;
+}
+
 // Audio tab: the live mixer state and the panel<->M-key sync, implemented in shell.inc (which is
 // included after audio.inc; this file is included before it). Declared here so populate()/apply()
 // can reference them.
@@ -728,6 +868,11 @@ static void callFreeCam() { if (cbFreeCam) cbFreeCam(); }
 static void resetAll()
 {
     g_v = g_defaults;
+    // Display state is runtime, not a renderer setting: reset the feel/overlay toggles and put the
+    // window back to windowed / vsync off (the renderer fields above are already restored).
+    g_v.showHud = true; g_v.showFps = true;
+    if (cbSetFullscreen) { g_v.fullscreen = false; cbSetFullscreen(false); }
+    if (cbSetVSync) { g_v.vsync = false; cbSetVSync(false); }
     applySunPath();
     applySpectrum();
     if (cbFov) cbFov();
@@ -780,6 +925,11 @@ static void populate()
 {
     g_items.clear();
     g_tabFirst.clear();
+    // Display rows read the live window state; sync once before the panel tree is built so the
+    // resolution chips and the 全屏/垂直同步 toggles open on the real values (and the defaults are
+    // the neutral windowed / vsync-off state).
+    if (cbDisplaySync) cbDisplaySync();
+    syncResSel();
 
     // ============================================================ Ocean
     // Mirrors src/ui/AppUI.js: tab Ocean, folders "Sea state" (with the reference's four
@@ -860,7 +1010,8 @@ static void populate()
         static const char* const camModes[] = { "关闭", "第三人称", "第一人称" };
         folder("视角");
         selectRow("船只视角", &g_v.boatCamMode, camModes, 3);
-        slider("视野（FOV）", &g_v.fov, 35.0f, 100.0f, 1.0f, 4, "", false, callFov);
+        // 视野（FOV） moved to the 显示页 > 操作手感 group in Wave 14 (ux5); the range is now the
+        // requested 60..90 deg (default 62 = unchanged).
         button("自由相机（F）", callFreeCam);
         selectRow("人眼适应", &g_adaptSel, adapt, 3, []() { g_v.adaptMode = g_adaptSel; });
         folder("当前镜头");
@@ -992,6 +1143,42 @@ static void populate()
         folder("关于");
         noteRow("主音量与静音立即写入混音器；M 键同样切换静音，面板与 M 键双向同步。");
         noteRow("3 层环境声（海浪 / 风 / 海鸥）随相机贴近水面与入水状态自动变化，主音量与静音在其之上生效。");
+    }
+
+    // ============================================================ Display & Feel (Wave 14, ux5)
+    // A dedicated page (10th tab) for what the 7-minute playtest asked for: resolution / fullscreen
+    // / vsync, HUD + fps overlay, mouse sensitivity / invert / FOV and the boat & chase-camera feel.
+    // Every default is the pre-Wave-14 behaviour, so --shot and a default interactive run are
+    // unchanged; the display rows go through the twWindow glue (cbSetResolution/cbSetFullscreen/
+    // cbSetVSync/cbDisplaySync, assigned in tidewater_main.cpp).
+    g_tabFirst.push_back((int)g_items.size());
+    {
+        static const char* const resPresets[] = {
+            "1280 x 720", "1600 x 900", "1920 x 1080", "2400 x 1350", "2560 x 1440"
+        };
+        folder("显示");
+        selectRow("窗口分辨率", &g_resSel, resPresets, kResCount, applyResolution);
+        toggle("全屏（F11 / Alt+Enter）", &g_v.fullscreen, applyFullscreen);
+        toggle("垂直同步", &g_v.vsync, applyVSync);
+        infoRow("当前窗口", infoWindow);
+        infoRow("输出 / 场景尺寸", infoOutput);
+        infoRow("主显示器", infoDesktop);
+        infoRow("帧率 / 每帧 CPU", infoFpsCpu);
+        folder("HUD 与浮层");
+        toggle("HUD 显示", &g_v.showHud);
+        toggle("帧率 / CPU 浮层", &g_v.showFps);
+        noteRow("全屏与分辨率立即生效（16:9；内部输出固定为桌面尺寸，仅缩放呈现）。F11 / Alt+Enter 切换全屏；Esc 先关面板、再释放鼠标。");
+        folder("操作手感");
+        slider("鼠标灵敏度", &g_v.mouseSens, 0.4f, 2.5f, 0.05f, 11);
+        toggle("反转 Y 轴", &g_v.invertY);
+        toggle("反转 X 轴", &g_v.invertX);
+        slider("视野（FOV）", &g_v.fov, 60.0f, 90.0f, 1.0f, 4, "", false, callFov);
+        slider("镜头升降平滑", &g_v.eyeSpring, 2.0f, 10.0f, 0.5f, 12);
+        slider("船油门响应", &g_v.boatThrottle, 0.5f, 1.2f, 0.05f, 11);
+        slider("船转向响应", &g_v.boatSteer, 0.5f, 1.5f, 0.05f, 11);
+        slider("追尾相机跟随", &g_v.chaseFollow, 2.0f, 12.0f, 0.5f, 12);
+        button("恢复默认手感", resetFeel);
+        noteRow("默认值即原版手感：灵敏度 1.00×、FOV 62°、无反轴、平滑 6.0×、油门/转向 1.00×、跟随 6.0×。除“重启”项外均即时生效。");
     }
     g_tabFirst.push_back((int)g_items.size());   // terminator
 
@@ -1194,7 +1381,10 @@ static void listControls()
         }
         else if (it.kind == K_SELECT && it.sel)
         {
-            std::snprintf(v, sizeof(v), "%s", (it.opts && *it.sel < it.nopts) ? it.opts[*it.sel] : "");
+            // The resolution select may legitimately have no active chip (a window size that is
+            // not one of the presets, e.g. 960x540 in --shot): never index opts[-1].
+            std::snprintf(v, sizeof(v), "%s",
+                          (it.opts && *it.sel >= 0 && *it.sel < it.nopts) ? it.opts[*it.sel] : "");
             std::snprintf(bind, sizeof(bind), "int*");
         }
         else if (it.kind == K_CHIPS) std::snprintf(bind, sizeof(bind), "presets");
@@ -1237,6 +1427,13 @@ static void tick(int frame)
             panelScriptClick(idx);
         }
         else if (it.kind == K_TOGGLE && it.b) { *it.b = !*it.b; if (it.fn) it.fn(); }
+        else if (it.kind == K_BUTTON && it.fn)
+        {
+            // Wave 14 (ux5): buttons were not reachable through TW_PANELACT (the tick had no
+            // K_BUTTON branch), so 恢复默认手感 / 重置全部设置 could only be clicked by hand. Run the
+            // same handler activate() calls.
+            it.fn();
+        }
         else if (it.kind == K_SELECT && it.sel)
         {
             const int chip = (int)g_acts[k].pos;
@@ -1300,13 +1497,29 @@ static void toggle()
     OSG_NOTICE << "[Tidewater] settings panel hidden (H key)" << std::endl;
 }
 
+// Wave 14 (ux5): Esc / Tab / mouse-capture cooperation. shell::onKey calls panelVisible() so Esc
+// closes an open panel BEFORE it falls through to the player's "Esc releases the mouse"; Tab cycles
+// the pages while the panel is visible. Both are no-ops when the panel was never built.
+static bool panelVisible()
+{
+    return g_win && IsWindowVisible(g_win);
+}
+
+static void panelNextTab(int dir)
+{
+    if (!g_win || !IsWindowVisible(g_win) || g_collapsed || kTabCount <= 0) return;
+    const int t = ((g_tab + dir) % kTabCount + kTabCount) % kTabCount;
+    switchTab(t);
+    OSG_NOTICE << "[Tidewater] settings panel page -> " << kTabLabel[t] << " (Tab)" << std::endl;
+}
+
 // Photo mode (shell.inc) hides the panel; the reference's is-photo state hides all interface.
-static void hide()
+static void hide(const char* how = "photo mode")
 {
     if (g_win && IsWindowVisible(g_win))
     {
         ShowWindow(g_win, SW_HIDE);
-        OSG_NOTICE << "[Tidewater] settings panel hidden (photo mode)" << std::endl;
+        OSG_NOTICE << "[Tidewater] settings panel hidden (" << how << ")" << std::endl;
     }
 }
 
@@ -1314,14 +1527,34 @@ static void hide()
 static void build() {}
 static void pump() {}
 static void toggle() {}
-static void hide() {}
+static void hide(const char*) {}
 static void tick(int) {}
 static void listControls() {}
+static bool panelVisible() { return false; }
+static void panelNextTab(int) {}
+static void panelFollowHost() {}
 #endif
 
 // ---------------------------------------------------------------------------- apply
 static void apply()
 {
+    // Wave 14 (ux5): mirror the live window state (fullscreen / vsync / window / output / desktop)
+    // into the display rows before anything else reads them. F11 / Alt+Enter go through the same
+    // twWindow state, so the panel toggles follow those keys; the resolution chip follows a window
+    // size change. No-op when the window glue is absent.
+    if (cbDisplaySync) cbDisplaySync();
+    syncResSel();
+    // Wave 14 (ux5): keep the panel card anchored to the game window's top-right corner when the
+    // window changes size (fullscreen / resolution preset); the WS_CHILD coordinates were set once
+    // at creation from the old client width.
+    {
+        static int lastWinW = -1, lastWinH = -1;
+        if (g_v.winW != lastWinW || g_v.winH != lastWinH)
+        {
+            lastWinW = g_v.winW; lastWinH = g_v.winH;
+            if (g_panelBuilt) panelFollowHost();
+        }
+    }
     const Values& v = g_v;
     g_timeScale = v.timeScale;
 

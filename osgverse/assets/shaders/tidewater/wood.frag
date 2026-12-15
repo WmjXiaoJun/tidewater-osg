@@ -58,7 +58,11 @@ void main()
         return;
     }
 
-    if (vUv.z < 0.5)
+    // mat 4 = the pier entrance-arch piles (props_detail.inc twPierDetail::add): the reference's
+    // arch post is dark weathered wood; the port's flat grey post matches the day frame but under
+    // the arch lantern reads 1.8x too bright (night-village (0,1245) 207,185,148 vs 118,92,58).
+    // Shade it as timber and darken at night only, so the daylight post stays byte-identical.
+    if (vUv.z < 0.5 || (vUv.z > 3.5 && vUv.z < 4.5))
     {
         // Timber. Rings run with the board, so the noise is stretched along u and tight across v.
         float grain = twFbm(vec2(vUv.x * 0.55, vUv.y * 22.0), 4);
@@ -99,6 +103,7 @@ void main()
         }
         // Weathering: the upper faces silver out, the sides keep their tar.
         albedo = mix(albedo, albedo * vec3(1.05, 1.02, 0.98), smoothstep(0.4, 1.0, N.z));
+        if (vUv.z > 3.5) albedo *= mix(1.0, 0.52, smoothstep(0.15, 0.75, twNight));
     }
     else if (vUv.z < 1.5)
     {

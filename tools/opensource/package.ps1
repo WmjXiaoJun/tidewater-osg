@@ -23,7 +23,7 @@ foreach ($f in 'README.md','README.en.md','LICENSE','NOTICE.md','TIDEWATER_FIDEL
 }
 Copy-Tree 'osgverse/applications/tidewater_demo' 'osgverse/applications/tidewater_demo' {
     param($f, $rel)
-    if ($rel -match '^assets[\\/]') { return $false }
+    if ($rel -match '^assets[\\/]') { return ($rel -match '^assets[\\/](MANIFEST\.md|\.gitignore|clouds[\\/]README\.md)$') }
     if ($f.Extension -in '.obj','.exe','.pdb','.ilk','.lib','.dll','.exp','.bmp','.log') { return $false }
     return $true
 }
@@ -39,3 +39,4 @@ $ignore = @(
 Set-Content (Join-Path $Out '.gitignore') -Value $ignore -Encoding UTF8
 $files = Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum
 Write-Output ("PACKAGED {0}: {1} files, {2} MB" -f $Out, $files.Count, [math]::Round($files.Sum/1MB,1))
+

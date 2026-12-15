@@ -459,3 +459,35 @@ Wave7 的 tLowSun 34.97/0.5042（Δ −22/−25/−21）、sunset 12.20/0.8235�
 - 视频 `beach_walk_5s.mp4` / `boat_wake_6s.mp4` 已按 Wave 13 最终 exe 重录（2.63 / 3.92 MB）；效果图/对比图已刷新（新增 `cmp-palms-scatter.jpg`、`cmp-aerial-forest.jpg`；`cmp-beach-shore.jpg` 更新为 ref/W12/W13）。
 - 残留：swashAbove 布局 tradeoff；night-aerial EMA 67.64；水带 600–640 +35–50R、白带略过白、底缘 foam 细；Joe 后墙 84 vs 54（未上 StallKit 贴图）、夜拱门灯略亮；R1–R8 既有近似项（waterline 结构口径、面板 139/9、TAAU 默认 0/GTAO=beauty AO/AirHaze 屏幕空间、fish warning、M3 不做、`TW_EYE` 未复现）；NPC 不做。
 - **上游 PR**：`xarray/osgverse#36` 已重建为干净分支（基于上游最新 master + 259 文件移植，mergeable）；详见 README。
+
+## 19. Wave 14：试玩后细节优化——山坡密林修复 + 海岸白带/反射 + 村落夜景 + 面板/手感 + 全屏/分辨率 + 帧率（2026-12-15 16:17，QA §19）
+
+**最终交付 exe：16:17:52 / 3,392,512 B / sha256 `8915CAA510B7F6B62B5DBD7CF8E0F4BE00589048D3FEEB604FF8B38F953CD5E4`** + 新 shader 树（`ocean.frag` sha256 `2578492908417E0A6936807610DCE0E9352DDA289520165E20E94DAED496EB59`；drift 0）；960 默认两次 hash **`C6E3404911DAEE02CA27803D2C57EDF74EFEB46F7FAEF9B91EB19A98A46AFAF9`**（`TW_RENDERWARM=0`/`TW_PERF=0` 同 hash）。QA 结论：**可交付（不阻塞）**——相对 Wave 13：**9 机位明显改善、0 项 RMSE/SSIM 超阈值回归**；37/37 断言、fish_check 逐字节、board+drive、F1/面板（10 页/161 控件）/全屏/手感、新 env 冒烟通过。
+
+用户试玩 7 分钟后要求继续优化「海岸白带/湿膜、村落夜景、山坡树、面板/操作手感、分辨率/全屏、帧率」，并要求推送 gitee PR/GitHub 与 gitee 中文图片 README。
+
+### 19.1 山坡树：修复「死代码」carpet（forest5；报告 `forest5.md`）
+- **根因**：`twVegData::cover()` 依赖 veg bake 的 land block，而参考 bake/C++ 回退只写 grass block（`blocks=1`）→ `land` 恒空 → `forestW/bareW` 恒 0 → `buildTerrain` 的 canopy carpet/林内岩/林下地板整段是死代码；port 山坡=裸土+灰岩+稀疏树。
+- **修复**：按参考 `Terrain.js` `jungleW/rockW` 在 `createTerrain` 重算 `forestW/rockForest`（h/slope/gully/macro/micro；不动几何/高度/掩码/沙/水/村），补回密林 carpet（P18 调色板+暖调）、林内岩噪声破碎、林缘 floorCol；冠层暖调 `×vec3(1.14,0.94,1.14)`；**树影代理默认关**（carpet 生效后整岛代理把 150–300m 树冠+山坡一起压暗；`TW_CANOPYPROXY=1` 开）；**impostor 256px 实测反而伤指标**（参考即 128px/6×6/3 帧）→ 保留 128；`TW_CARPET` 保留。
+- **结果**：village 31.03→**30.14/0.4745**、palms 31.83→**30.88/0.6553**、aerial 26.97→**26.91/0.4380**（SSIM +0.0080）、tLowSun 27.71→**27.32/0.5592**、swashAbove 31.82→**30.60/0.5444**；山坡从裸土灰岩变连续密林+林下暗部；代理关使 shadow pass 更轻（sunFlare +18 avg、swashFilm +12 avg）。
+
+### 19.2 海岸白带/湿膜（coast5 + lead follow-up；报告 `coast5.md`）
+- `ocean.frag`：浅水 surf 反射定向压暗 `surfReflW`（depth 1.8–17 m ×(0.50,0.58,0.64)；水带 560–580 行 RMSE 44.0→36.5）；白带加厚 `wwBand 0.16/0.37/0.52` + 沿滩浪组强弱 `bandAlong`（左中 ×1.3、右 ×0.62；带 rows 648–676 RMSE 32.2→26.5，430–900 亮度 191→217–222 vs ref 217–220）；底缘 `swEdge*1.3` 实测无益保持 0.9；`along` 镜像实验（三处一致翻转）经 A/B **否决**（湿膜 rows 700–840 6.5→14.7 恶化、白带沿 x 未对齐）。
+- **Lead follow-up（§19.6）**：`surfReflW` 乘 `(1-sunGlint)`（`sunGlint=smoothstep(0.62,0.94,dot(normalize(Rraw),L))`）保留太阳眩光路径 → sunGlitter 旧 shader 38.05/0.4673（+0.94 回归）→ **36.92/0.4671（−0.20/+0.0060）**；swashAbove 30.73→30.60；beach 18.22→18.21；aerial 27.01→26.91。
+- 结果：beach 19.12→**18.21/0.8054**（−0.90/+0.0017）、pier 28.16→**27.35/0.5092**、swashAbove→**30.60/0.5444**、swashFilm→**14.25/0.7931**、waterline→45.69、sunsetWest→31.18/0.7124、boatHelm→**28.38/0.5328**、boatFish→**58.49/0.3703**。余量：白带右段偏亮（191–209 vs 152–176）、右侧卷唇/绿 tube 未做、水带左端 pier 下 +40–50R、底缘 foam 仍稀、湿膜 40m 投影。
+
+### 19.3 村落夜景（night5；报告 `night5.md`；NPC 不做）
+- 拱门灯帽形锥半径上下颠倒修正（米白亮楔）+ 3 节链下移 0.09m + 光源同移、拱门桩夜 ×0.52；C+中排奶白 lap 墙夜间 albedo +55%（先试竖直面环境光 +110% 净亏已回退）；窗光 (1,.60,.29)×3.4；Joe 摊鱼箱四壁/底→deckK、冰床压暗、背/侧/前板密板化；StallKit atlas 未做（时间/风险）。
+- 结果：night-village 14.59→**13.76/0.6493**（拱门区 RMSE 44.0→15.3；前景 RMSE 11.24→8.4/SSIM 0.8481→0.851；SSIM −0.0011 全部来自天空/山脊/云 0.4062→0.400，非村落）、night-beach→**34.40/0.6508**、night-pier→**36.67/0.4756**、night-aerial→14.00/0.5423、village→30.14/0.4745；colliders 120/74；props 64,861 tris/0 新 draw。
+
+### 19.4 面板/操作手感 + 分辨率/全屏 + 帧率（ux5 + perf4；报告 `ux5.md`/`perf4.md`）
+- **面板 10 页/161 控件**：新「显示」（分辨率 5 档/全屏/垂直同步/HUD/帧率浮层/当前窗口·输出·场景·显示器·fps 信息行）+「操作手感」（灵敏度 0.4–2.5×/反转 X·Y/FOV 60–90/镜头升降平滑/船油门·转向/追尾/恢复默认）；滑条 hover/press、每页滚动记忆、960/1600×900 封顶+滚动、2560 整页无截断；修 `listControls` 在 960 resSel=-1 时越界崩溃。
+- **操作手感**：灵敏度/反轴/FOV 统一作用走/游/甲板/舵/追尾/自由相机（默认=现状；A/B：sens 2.0→yaw −2.178→−4.356 严格 2×；反转 X/Y、FOV 62→85 实测）；E 0.3s 防连按、step-ashore 0.6s 宽限（f197 起稳定 `E Step ashore`，不再闪 Jump；board f316 walk→f317 Board boat，`Jump overboard` 0 次）；Esc 顺序 help→photo→panel→释放鼠标；H 释放鼠标、点击捕获；start 中文提示+键位条；F1 三列 20 行；HUD aqua pill/可开关。
+- **分辨率/全屏（方案1 即时切换）**：`window.inc` + `post_process g_presentW/H`：交互内部输出固定 2560×1440（rs0.8→场景 2048×1152），窗口无边框预设 1280×720/1600×900/1920×1080/2400×1350 或全屏 2560×1440；**F11/Alt+Enter 即时切换**（只改 Win32 窗口矩形 + present viewport，不重建 FBO/TAA/历史）；`-Fullscreen`/`TW_FULLSCREEN=1`；面板分辨率/全屏/VSync 联调；`--shot` 走旧路径；overlay/面板/HUD/鼠标坐标正常；面板子窗口重锚（修全屏偏左 132px）。
+- **帧率**：shot 2560×1267 avg 20/20≥60（min night-aerial 64.55）、EMA 19/20≥70（night-aerial 68.80）；**交互全屏 2560×1440 avg 20/20≥60、EMA 20/20≥70（min night-aerial 69.97/70.91）**；1600×900 窗口 night-aerial 69.83/70.60；手段：`TW_RENDERWARM=4` + **仅交互 prepass 半频**（偶帧 shadow+NormalDepth、奇帧 SceneCopy；`TW_PERF=0` 回退；`--shot` 不启用；`--shot 2560x1440 TW_PERF=1` night-aerial 69.80/71.64 vs 0 62.86/65.14）+ 树影代理默认关。
+
+### 19.5 QA Wave 14（`acceptance.md` §19）与残留
+- 20 机位（新 shader vs Wave13）：**9 改善 / 11 容差内 / 0 回归**；0 项 SSIM/RMSE 超阈值；aerial 26.91/0.4380、sunGlitter 36.92/0.4671、tLowSun 27.32/0.5592、night-village 13.76/0.6493（SSIM −0.0011 天空拖累）、night-pier 36.67/0.4756、night-beach 34.40/0.6508、sunsetWest 31.18/0.7124、waterline 45.69、sunset 11.76、sunFlare/under 不变。
+- 断言 37/37（debris 748、Broadleaf 107/188、Palm 233/75、local lights 105、colliders 120/74、veg 65,383、props 64,861 tris）；fish_check PASS；board 352 行、drive 424 行；960 `C6E34049…` ×7 次一致；`TW_CARPET=0`/`TW_CANOPYPROXY=1`/`TW_FOV=85`/`TW_MOUSESENS=2`/`TW_INVERTX/Y=1` 冒烟 OK；`TW_FULLSCREEN`/F11/Alt+Enter/面板分辨率实测；OOM 仅 walker 路径（静态/`--shot` 默认 0 条，披露）；视频/效果图已按 Wave 14 重录。
+- **gitee 中文 README+图片**：`XiaoXiaowj/osgverse` 默认分支 `tidewater`（完整工作树 + 中文 README/效果图，18 张 Gitee raw 图 + 视频，`tools/opensource/gitee_readme.mjs` 绝对地址转换）；`tidewater-osg` = 上游 PR 分支（PR #36 已更新）；`tools/build.ps1`/`shot.ps1`/`run_tidewater.ps1` 自动识别 overlay/upstream 布局。
+- 残留：夜天/山脊/云（night-village SSIM 全拖累）；aerial RMSE 26.91（≤26.7 未达）；海岸白带右段/卷唇/水带左端/底缘 foam/湿膜 40m；walker OOM 日志；半频 1 帧滞后；设置无持久化、非默认船手感未单独 A/B；sunsetWest/palms SSIM 余量薄；M3/NPC 不做；面板 10/161。

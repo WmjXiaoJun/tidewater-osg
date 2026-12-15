@@ -56,6 +56,13 @@ namespace canopy
 {
     // ================================================================== constants (Impostors.js)
     constexpr int OCT_N = 6;          // frames per side
+    // Wave 14 (forest5) A/B: 256 px frames were tried and reverted. The reference bakes 128 px and
+    // the runtime mip/alpha-coverage path is calibrated to it: at 256 the same leaf mips arrive
+    // less minified, so the crowns gain coverage and high-frequency detail the reference does not
+    // have, and every forest view got worse (village 31.03/0.4689 -> 31.45/0.4630, aerial
+    // 26.97/0.4299 -> 27.25/0.4221, palms 31.83/0.6529 -> 31.91/0.6504; only tLowSun RMSE
+    // improved 27.71->27.39 while SSIM fell 0.5540->0.5469). Sharpness is not the fidelity gap;
+    // forest tone/coverage is. Kept 128 exactly as the reference.
     constexpr int FRAME_PX = 128;     // pixel size of one frame
     constexpr int TREE_SEED = 21;     // PlantGeometry.buildTreeNear default
     constexpr int SHRUB_SEED = 31;    // PlantGeometry.buildShrubNear default

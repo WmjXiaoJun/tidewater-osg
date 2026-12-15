@@ -144,6 +144,12 @@ static osg::ref_ptr<osg::Uniform> g_time;
 static float g_atmoCameraY = 4.0f;
 #include "atmosphere.inc"
 
+// Wave 14 (perf4): runtime window mode (fullscreen / resolution presets, F11 / Alt+Enter).
+// Included here for the declarations only -- the implementation is compiled right before main()
+// so panel.inc (included from tunables.inc below) can call twWindow::* while the OSG viewer and
+// the post chain that it drives are still declared later in this file. See window.inc.
+#include "window.inc"
+
 
 // Master clock multiplier. Everything in the scene reads one time value, so this single number is
 // the only speed knob there is -- and it lives at namespace scope because the window can change it
@@ -181,6 +187,10 @@ float g_fps = 0.0f;
 float g_frameDt = 0.0f;
 float g_cpuMs = 0.0f;
 int g_renderW = 0, g_renderH = 0;
+// Wave 14 (perf4): interactive-only prepass cadence (see twPerfPrepassMasks near main). Enabled by
+// default in interactive mode, never in --shot; TW_PERF=0 forces it off, TW_PERF=1 forces it on
+// (used to A/B the 2560x1440 shot matrix against the interactive cadence).
+static bool g_twPerfInteractive = false;
 
 // TW_PROF=1: per-section CPU/frame timing (ms/frame averaged over the 121 captured frames).
 // Sections: 0 pre/pump, 1 FFT, 2 atmosphere+lights, 3 canopy, 4 shadows, 5 exposure,
@@ -216,6 +226,9 @@ namespace tw_shell
 static bool onKey(int key);
 static bool startVisible();
 }
+// Wave 14 (ux5): H opens the settings panel; the walker must drop its captured cursor or the
+// pointer stays locked to the look. Defined in player.inc, forward declared like the shell entry.
+namespace twPlayer { static void releaseMouse(); }
 
 // +/-/0 while the window has focus. Judging "too fast" from a description is impossible: the only
 // way to settle it is to change the clock and watch. The window title carries the current value so
@@ -227,14 +240,46 @@ struct TimeScaleHandler : public osgGA::GUIEventHandler
     static std::string title()
     {
         // No x1.00 readout in the title bar: that was on-screen debug text, and the panel's
-        // 动画速度 row is where the value belongs now.
+        // 鍔ㄧ敾閫熷害 row is where the value belongs now.
         return "Tidewater";
     }
 
     bool handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIActionAdapter&) override
     {
+        // Wave 14 (perf4): the Alt key state for Alt+Enter. OSG's Win32 keyPress does not carry the
+        // modifier mask (setModKeyMask is commented out in its WM_KEYDOWN handler), so Alt is
+        // tracked from its own key events and cross-checked with GetAsyncKeyState (the real
+        // keyboard may deliver Alt as WM_SYSKEYDOWN before the window sees the Enter).
+        if (ea.getEventType() == osgGA::GUIEventAdapter::KEYUP)
+        {
+            const int ku = ea.getKey();
+            if (ku == osgGA::GUIEventAdapter::KEY_Alt_L || ku == osgGA::GUIEventAdapter::KEY_Alt_R)
+                _altDown = false;
+            return false;
+        }
         if (ea.getEventType() != osgGA::GUIEventAdapter::KEYDOWN) return false;
         const int k = ea.getKey();
+        if (k == osgGA::GUIEventAdapter::KEY_Alt_L || k == osgGA::GUIEventAdapter::KEY_Alt_R)
+            _altDown = true;
+#ifdef _WIN32
+        const bool altDown = _altDown || ((::GetAsyncKeyState(VK_MENU) & 0x8000) != 0);
+#else
+        const bool altDown = _altDown;
+#endif
+        // Wave 14 (perf4): F11 / Alt+Enter switch fullscreen<->windowed in place (borderless window
+        // rect only; the render targets and the internal output size never change). Handled before
+        // the shell so Alt+Enter also works on the keyart/help screens, where Enter is otherwise
+        // consumed as "start".
+        if (k == osgGA::GUIEventAdapter::KEY_F11)
+        {
+            twWindow::toggleFullscreen();
+            return true;
+        }
+        if (k == osgGA::GUIEventAdapter::KEY_Return && altDown)
+        {
+            twWindow::toggleFullscreen();
+            return true;
+        }
         // M2 N7: the shell sees every key first (P photo, F1/? controls, Esc, Enter/Space start,
         // plus it blocks H while the start screen or photo mode is up). Returning true consumes
         // the key; false falls through to the original H/T/M/L/+/-/0 branches (and to the
@@ -246,7 +291,13 @@ struct TimeScaleHandler : public osgGA::GUIEventHandler
         if (k == '+' || k == '=')      tw_tune::g_v.timeScale *= 1.25f;
         else if (k == '-' || k == '_') tw_tune::g_v.timeScale /= 1.25f;
         else if (k == '0')             tw_tune::g_v.timeScale = 1.0f;
-        else if (k == 'h' || k == 'H') { tw_tune::toggle(); return true; }
+        else if (k == 'h' || k == 'H')
+        {
+            // Wave 14 (ux5): opening the panel over a captured walker releases the cursor first.
+            if (tw_tune::panelVisible()) twPlayer::releaseMouse();
+            tw_tune::toggle();
+            return true;
+        }
         else if (k == 'm' || k == 'M') { twAudioToggleMute(); return true; }
         else if (k == 'l' || k == 'L')
         {
@@ -277,6 +328,7 @@ struct TimeScaleHandler : public osgGA::GUIEventHandler
     }
 
     osg::observer_ptr<osgViewer::GraphicsWindow> _win;
+    bool _altDown = false;
 };
 static osg::ref_ptr<osg::Uniform> g_eye;
 static osg::ref_ptr<osg::Uniform> g_wind;
@@ -370,7 +422,7 @@ static inline float smoothstepf(float a, float b, float x)
 
 // The swash run-up's horizontal excursion scale (TW_SWASHGAIN, default below). Shared by the ocean,
 // the terrain and the shore simulation so the water surface, the wet sand and the foam field can
-// never disagree about where the sheet ends. Live: the panel's 涌潮推进 slider writes g_v.swashGain.
+// never disagree about where the sheet ends. Live: the panel's 娑屾疆鎺ㄨ繘 slider writes g_v.swashGain.
 static inline float twShoreSwashGain()
 {
     return tw_tune::g_v.swashGain;
@@ -635,7 +687,7 @@ static void applyCommonUniforms(osg::StateSet* ss)
         tw_tune::u_turbidity = new osg::Uniform("twTurbidity", tw_tune::g_v.turbidity);
     ss->addUniform(tw_tune::u_turbidity.get());
     // The swash excursion scale is read by the terrain, the ocean and the shore simulation; one
-    // object, bound everywhere, so 涌潮推进 cannot move the water and not the sand.
+    // object, bound everywhere, so 娑屾疆鎺ㄨ繘 cannot move the water and not the sand.
     if (!tw_tune::u_swashGain.valid())
         tw_tune::u_swashGain = new osg::Uniform("twSwashGain", tw_tune::g_v.swashGain);
     ss->addUniform(tw_tune::u_swashGain.get());
@@ -874,6 +926,14 @@ static void twApplyAtmosphere()
 #define GL_RG8 0x8227
 #endif
 
+// Wave 14 (forest5): canopy-carpet A/B knobs (see createTerrain); defaults are the shipped tone.
+// The warm shift (R x1.18, G x0.86, B x1.20) is carpet-only and was A/B'd against the reference's
+// browner olive hillside: village 30.20->30.14, tLowSun 27.31->27.30, aerial 27.01->26.95,
+// palms 30.86->30.84, swashAbove unchanged (with the crown tint in canopy*.frag and proxy off).
+static float g_carpetBright = 1.0f;
+static float g_carpetRock = 1.25f;
+static osg::Vec3 g_carpetWarm(1.18f, 0.86f, 1.20f);
+
 // Every material map (sand, grass, bark, frond) is synthesised here on the CPU rather than
 // loaded, so the demo has no asset dependency beyond its shaders.
 static osg::Node* createTerrain()
@@ -891,6 +951,22 @@ static osg::Node* createTerrain()
     const float half = TERRAIN_EXTENT;
     const std::vector<float> coords = twAxisCoords();
     const int nx = (int)coords.size();
+    // Wave 14 (forest5): the canopy-carpet paint was dead code -- `twVegData::cover()` reads the
+    // optional land block of the veg bake, and the reference bake (and the C++ fallback) only
+    // ship the ground-flora block, so forestW/bareW were always 0 and the hillsides were painted
+    // as bare scrub + rock instead of the reference's closed rainforest carpet. Re-derive the
+    // reference's own classification (Terrain.js jungleW / rockW) from the same height, slope,
+    // gully and macro fields the scatter used. The shipped tone is the P18 calibration; the
+    // optional env only exists for A/B (bright, warmR, warmG, warmB, rockK): default = shipped.
+    {
+        const char* e = std::getenv("TW_CARPET");
+        if (e && e[0])
+        {
+            float v[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.25f };
+            std::sscanf(e, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+            g_carpetBright = v[0]; g_carpetWarm = osg::Vec3(v[1], v[2], v[3]); g_carpetRock = v[4];
+        }
+    }
     vertices->reserve((size_t)nx * nx);
     normals->reserve((size_t)nx * nx);
     colors->reserve((size_t)nx * nx);
@@ -945,6 +1021,20 @@ static osg::Node* createTerrain()
             const float mGrass = twTerrain::mask(twTerrain::MASK_SEAGRASS, mrx, y);
             const float mRub   = twTerrain::mask(twTerrain::MASK_RUBBLE, mrx, y);
 
+            // Reference land cover (Terrain.js:342, 476-485): forest weight from height/slope/gully
+            // and the macro fbm, and the rock weight as a noise-broken, steepness-gated field so a
+            // forested face keeps patches of basalt instead of a solid grey plate. 0 = meadow.
+            const float gullyH = mGully * smoothstepf(-0.5f, 0.5f, h);
+            const float forestW = std::min(1.0f, std::max(0.0f,
+                smoothstepf(9.0f, 24.0f, h + (macro - 0.5f) * 18.0f)
+                + smoothstepf(0.18f, 0.36f, slope) + gullyH * 0.6f));
+            const float rv = mRock * 0.70f + smoothstepf(0.30f, 0.62f, slope) * 0.50f
+                           + (macro - 0.5f) * 0.34f + (micro - 0.5f) * 0.22f - gullyH * 0.40f + 0.06f;
+            const float rockBranch = std::max(smoothstepf(0.06f, 0.18f, mRock),
+                                              smoothstepf(0.30f, 0.42f, slope));
+            const float rockForest = smoothstepf(0.50f, 0.68f, rv) * rockBranch;
+            const float forestK = smoothstepf(0.35f, 0.80f, forestW);
+
             float coverAlpha = 0.0f;
             // Bare summit rock only right at the top. The island peaks at 306 m and nothing in the
             // tropics turns grey above forty metres -- that threshold was painting the whole upper
@@ -958,8 +1048,9 @@ static osg::Node* createTerrain()
             // is most of the island; even 0.52 was turning the banks behind the beach into mud.
             const float bare = std::min(1.0f, mRock * 1.05f + smoothstepf(0.62f, 0.88f, slope) * 0.75f);
             // Steep ground in the forest keeps its scrub: the rock is only what the mask and a near
-            // vertical face agree on.
-            c = mix3(c, rock, bare * (1.0f - 0.55f * twVegData::cover(0, x, y)));
+            // vertical face agree on. (Forest rock is applied later, after the canopy paint, with
+            // the reference's noise-broken rockForest weight; the coast keeps the old mask rule.)
+            c = mix3(c, rock, bare * (1.0f - 0.90f * forestK));
             c = mix3(c, alpine, alt * alt * 0.40f);
             c = mix3(c, sand, mSand * (1.0f - 0.65f * smoothstepf(0.42f, 0.72f, slope)));
             c = mix3(c, wetSand, smoothstepf(0.40f, 0.06f, h) * 0.80f);
@@ -1001,7 +1092,6 @@ static osg::Node* createTerrain()
                 // steep for the scatter's slope test, and everything beyond the last row of trees
                 // -- the reference's own terrain shader paints the canopy instead of the soil, and
                 // that is the difference between a rainforest and a hillside with a tree belt.
-                const float forestW = twVegData::cover(0, x, y);
                 if (forestW > 0.0f)
                 {
                     // P18: the reference's own canopy palette (Terrain.js:482,
@@ -1025,15 +1115,22 @@ static osg::Node* createTerrain()
                     osg::Vec3 jungleTone = mix3(osg::Vec3(0.01002f, 0.02122f, 0.00368f),
                                                 osg::Vec3(0.03310f, 0.01938f, 0.00913f),
                                                 std::min(1.0f, 0.30f + 0.60f * macro));
+                    canopyTone = osg::Vec3(canopyTone.x() * g_carpetBright * g_carpetWarm.x(),
+                                           canopyTone.y() * g_carpetBright * g_carpetWarm.y(),
+                                           canopyTone.z() * g_carpetBright * g_carpetWarm.z());
+                    jungleTone = osg::Vec3(jungleTone.x() * g_carpetBright * g_carpetWarm.x(),
+                                           jungleTone.y() * g_carpetBright * g_carpetWarm.y(),
+                                           jungleTone.z() * g_carpetBright * g_carpetWarm.z());
                     c = mix3(c, jungleTone, forestW * 0.85f);
                     c = mix3(c, canopyTone, smoothstepf(0.55f, 0.90f, forestW) * 0.85f);
                     coverAlpha = std::max(coverAlpha, forestW);
+                    // Reference Terrain.js:510: the rock albedo mix is the last word after the
+                    // canopy paint. Apply the noise-broken forest rock here, so cliffs and rocky
+                    // spurs still break through the canopy while the rest of the slope reads as
+                    // closed forest.
+                    if (rockForest > 0.0f)
+                        c = mix3(c, rock, std::min(1.0f, rockForest * g_carpetRock));
                 }
-                // Rock breaks through the canopy only where the classification says the face is
-                // genuinely bare (mask plus steepness). It has to be the last word, or the canopy
-                // tone above just turns the cliffs into olive mud.
-                const float bareW = twVegData::cover(1, x, y);
-                if (bareW > 0.0f) c = mix3(c, rock, std::min(1.0f, bareW * 1.55f));
 
                 const float dune = twVegData::flora(0, x, y);
                 const float meadow = twVegData::flora(1, x, y);
@@ -1076,7 +1173,9 @@ static osg::Node* createTerrain()
                     // 15:30 hillside, and the 0.012 blue made that strip read dark-neutral where
                     // the reference has sunlit leaf litter. Bumped back toward the P17 pair.)
                     osg::Vec3 floorCol(0.0331f, 0.0350f, 0.0120f);
-                    c = mix3(c, floorCol, std::min(1.0f, crown * 1.60f));
+                    // under the canopy carpet the floor stamp would punch dark brown blotches into
+                    // the green forest paint; keep it for the clearing / grove ground only.
+                    c = mix3(c, floorCol, std::min(1.0f, crown * 1.60f) * (1.0f - 0.85f * forestK));
                 }
                 // Alpha carries the plant cover to the shader, which needs it to drop the sand
                 // grain and the sand normal map where nothing is bare.
@@ -1434,7 +1533,7 @@ static osg::Node* createOcean(osg::Texture2D* heightMap)
         // the lip is still falling -- a peeling crest, not a vertical cut.
         ss->addUniform(new osg::Uniform("twBreakSpan", 0.13f));
         // (the second "twSpray" that used to be registered here with a hard-coded 1.0 shadowed the
-        // panel's 浪花强度 uniform of the same name -- OSG applies both and the last one won, so the
+        // panel's 娴姳寮哄害 uniform of the same name -- OSG applies both and the last one won, so the
         // slider was dead. One uniform, owned by tw_tune::u_spray, drives it.)
 
         // FFT displacement: one 128x128 slice per cascade, sampled by the vertex shader.
@@ -3111,6 +3210,42 @@ static void twAudioFrame(int frame, float time, float dt, const osg::Vec3d& eyeD
     }
 }
 
+// Wave 14 (perf4): the runtime window mode implementation (window.inc). Compiled here, at global
+// scope, after the post chain (g_outW/g_outH) and the walker input state it touches, and before
+// main() calls twWindow::init()/currentWindowSize(). The declarations were already pulled in
+// above tunables.inc.
+#define TW_WINDOW_IMPL
+#include "window.inc"
+#undef TW_WINDOW_IMPL
+
+// Wave 14 (perf4): interactive-only prepass cadence.
+//
+// The normal-depth prepass and the scene-copy pass are each a FULL geometry pass: removing either
+// one from the 2560x1440 night-aerial frame measured ~1.8-1.9 ms (the shadow cascades ~0.7 ms),
+// which is what kept the night view at 65 fps / EMA 65. Their results are screen-space fields the
+// main pass samples one frame later anyway (AO / underwater medium / Snell, and the water's
+// refraction + SSR source), so in INTERACTIVE mode each runs on alternate frames:
+//   even frames: shadow cascades + normal-depth     (skip scene copy)
+//   odd  frames: scene copy                          (skip shadow + normal-depth)
+// A frame therefore pays for at most one extra scene pass and the frame times stay even (measured
+// ~14.2 ms each instead of 16.1 / 12.4). A static view is unchanged; a moving view sees each field
+// one frame (16 ms) late, which is the same one-frame latency the walker/FFT already have.
+// --shot never enables this (g_twPerfInteractive is false there), so the 2560x1267 reference
+// captures and the 960 hash are untouched; TW_PERF=1 in a shot run turns it on for A/B, TW_PERF=0
+// turns it off in interactive mode.
+static void twPerfPrepassMasks(int frame, bool warmup)
+{
+    if (!g_twPerfInteractive) return;
+    if (std::getenv("TW_SKIPCAMS") || std::getenv("TW_RMGROUPS") || std::getenv("TW_RMCAMS"))
+        return;      // diagnostics own the node masks / cameras
+    const bool evenFrame = warmup || ((frame & 1) == 0);
+    if (g_gbuf.camera.valid()) g_gbuf.camera->setNodeMask(evenFrame ? ~0u : 0u);
+    for (int i = 0; i < ShadowCascadeSet::COUNT; ++i)
+        if (g_shadow.cascade[i].camera.valid())
+            g_shadow.cascade[i].camera->setNodeMask(evenFrame ? ~0u : 0u);
+    if (g_sceneCopy.camera.valid()) g_sceneCopy.camera->setNodeMask(evenFrame ? 0u : ~0u);
+}
+
 int main(int argc, char** argv)
 {
     // The CPU FFT uses OpenMP. On Windows the default worker wait policy busy-spins the whole
@@ -3150,7 +3285,7 @@ int main(int argc, char** argv)
     auto twTick = [&twStartupTimer](const char* what)
     {
         OSG_NOTICE << "[Tidewater] t+" << twStartupTimer.time_s() << " s  " << what << std::endl;
-        // M2 N7: advance the splash's "Building world… stage/progress while the world is built.
+        // M2 N7: advance the splash's "Building world鈥?stage/progress while the world is built.
         tw_shell::splashStatus(what);
     };
 #ifdef _WIN32
@@ -3176,7 +3311,7 @@ int main(int argc, char** argv)
     // props exist) read the same fields, which is why this has to run first.
     tw_tune::readEnv();
     g_assetDir = ASSET_DIR;
-    // M2 N7: the keyart loader ("Building world…) is shown while the world is generated, before
+    // M2 N7: the keyart loader ("Building world鈥? is shown while the world is generated, before
     // the GL window exists. Interactive only: --shot / --bake-assets / TW_SHELL=0 / TW_START=0
     // never create it, so headless stills and reference captures are untouched.
     {
@@ -4307,32 +4442,81 @@ int main(int argc, char** argv)
     // frame was never written. A borderless window makes the client area exactly what we ask for --
     // but only if the screen can hold it. Oversize the request and Windows quietly shrinks the
     // window while every size query keeps lying, which puts the band straight back.
+    //
+    // Wave 14 (perf4): interactive window mode. --shot keeps the old rules exactly: the window and
+    // every render target are built at the requested -Res/TW_RES size, so the 2560x1267 reference
+    // captures and the 960 hash stay byte-identical. Interactive runs instead render a fixed 16:9
+    // internal output at the desktop size (2560x1440 here) and blit it into a borderless window
+    // whose client size is a preset (1280x720 .. 2560x1440) or the monitor rect (fullscreen). Only
+    // the window rect and the present viewport change -- no FBO is rebuilt -- so F11 / Alt+Enter /
+    // preset switches are instant (window.inc, syncPostViewport in post_process.inc).
+    const bool twShotMode = takeShot && !shotPath.empty();
+    const bool twInteractive = !twShotMode;
+    {
+        // Interactive-only prepass cadence (twPerfPrepassMasks): automatic here, TW_PERF overrides.
+        const char* pe = std::getenv("TW_PERF");
+        g_twPerfInteractive = pe ? (std::atoi(pe) != 0) : twInteractive;
+    }
+    bool twStartFs = std::getenv("TW_FULLSCREEN") && std::atoi(std::getenv("TW_FULLSCREEN")) != 0;
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "-Fullscreen") == 0 || std::strcmp(argv[i], "--fullscreen") == 0)
+            twStartFs = true;
     unsigned int screenW = 1280, screenH = 720;
     if (osg::GraphicsContext::WindowingSystemInterface* wsi =
             osg::GraphicsContext::getWindowingSystemInterface())
     {
         wsi->getScreenResolution(osg::GraphicsContext::ScreenIdentifier(0), screenW, screenH);
     }
-    int kWinW = std::min(2400, std::max(640, (int)screenW - 96));
-    int kWinH = std::min(1350, std::max(400, (int)screenH - 200));
-    // TW_RES=WxH pins the window so a cost measurement can be taken at a stated resolution (e.g.
-    // TW_RES=1280x720 next to the 2400x1350 default) instead of depending on this machine's screen.
-    if (const char* res = std::getenv("TW_RES"))
+    int kWinW = 1600, kWinH = 900, kWinX = 40, kWinY = 40;
+    if (twInteractive)
     {
-        int rw = 0, rh = 0;
-        if (std::sscanf(res, "%dx%d", &rw, &rh) == 2 && rw >= 320 && rh >= 200)
+        // Default windowed preset: the largest 16:9 size that fits the desktop (2400x1350 on the
+        // 2560x1440 reference machine). TW_RES names the windowed preset instead; it never changes
+        // the internal output size in this mode.
+        const int deskW = std::max(640, (int)screenW), deskH = std::max(360, (int)screenH);
+        kWinW = std::min(2400, deskW);
+        kWinH = std::min(1350, deskH);
+        if (kWinW * 9 != kWinH * 16) kWinH = std::max(360, (kWinW * 9) / 16);
+        if (kWinH > deskH) { kWinH = deskH; kWinW = std::max(640, (kWinH * 16) / 9); }
+        if (const char* res = std::getenv("TW_RES"))
         {
-            kWinW = std::min(rw, (int)screenW);
-            kWinH = std::min(rh, (int)screenH);
+            int rw = 0, rh = 0;
+            if (std::sscanf(res, "%dx%d", &rw, &rh) == 2 && rw >= 320 && rh >= 200)
+            {
+                kWinW = std::min(rw, deskW);
+                kWinH = std::min(rh, deskH);
+            }
+        }
+        kWinX = std::max(0, ((int)screenW - kWinW) / 2);
+        kWinY = std::max(0, ((int)screenH - kWinH) / 2);
+    }
+    else
+    {
+        kWinW = std::min(2400, std::max(640, (int)screenW - 96));
+        kWinH = std::min(1350, std::max(400, (int)screenH - 200));
+        // TW_RES=WxH pins the window so a cost measurement can be taken at a stated resolution (e.g.
+        // TW_RES=1280x720 next to the 2400x1350 default) instead of depending on this machine's screen.
+        if (const char* res = std::getenv("TW_RES"))
+        {
+            int rw = 0, rh = 0;
+            if (std::sscanf(res, "%dx%d", &rw, &rh) == 2 && rw >= 320 && rh >= 200)
+            {
+                kWinW = std::min(rw, (int)screenW);
+                kWinH = std::min(rh, (int)screenH);
+            }
         }
     }
     OSG_NOTICE << "[Tidewater] screen = " << screenW << "x" << screenH
-               << "  window = " << kWinW << "x" << kWinH << std::endl;
+               << "  window = " << kWinW << "x" << kWinH
+               << (twInteractive ? "  mode = interactive (internal output = desktop, present follows window)"
+                                 : "  mode = shot (window == internal targets)")
+               << "  startFullscreen=" << (twStartFs ? 1 : 0)
+               << "  interactivePerf=" << (g_twPerfInteractive ? 1 : 0) << std::endl;
 
     osg::ref_ptr<osg::GraphicsContext::Traits> traits = new osg::GraphicsContext::Traits;
     traits->windowDecoration = false;
-    traits->x = 24;
-    traits->y = 24;
+    traits->x = kWinX;
+    traits->y = kWinY;
     traits->width = kWinW;
     traits->height = kWinH;
     // TW_NODB=1 renders to the front buffer: a diagnostic that separates swap/DWM back-pressure
@@ -4343,7 +4527,8 @@ int main(int argc, char** argv)
     // 2048x1014 internal + swap), but this host's present path adds ~4-5 ms when vsync waits
     // (measured 46 fps with vsync on vs 61.8 fps off; GPU only 4-45 % busy). Default vsync OFF so
     // the demo reaches 60 fps; TW_VSYNC=1 restores the refresh-locked reference-window behaviour.
-    traits->vsync = (std::getenv("TW_VSYNC") && std::atoi(std::getenv("TW_VSYNC")) == 1);
+    const bool twVsyncStart = (std::getenv("TW_VSYNC") && std::atoi(std::getenv("TW_VSYNC")) == 1);
+    traits->vsync = twVsyncStart;
     osg::ref_ptr<osg::GraphicsContext> gc = osg::GraphicsContext::createGraphicsContext(traits.get());
     if (gc.valid())
     {
@@ -4356,7 +4541,7 @@ int main(int argc, char** argv)
         if (osgViewer::GraphicsWindowWin32* gw =
                 dynamic_cast<osgViewer::GraphicsWindowWin32*>(gc.get()))
         {
-            ::SetWindowPos(gw->getHWND(), HWND_TOP, 40, 40, kWinW, kWinH, SWP_SHOWWINDOW);
+            ::SetWindowPos(gw->getHWND(), HWND_TOP, kWinX, kWinY, kWinW, kWinH, SWP_SHOWWINDOW);
             ::SetForegroundWindow(gw->getHWND());
         }
 #endif
@@ -4424,15 +4609,27 @@ int main(int argc, char** argv)
     if (osgViewer::GraphicsWindowWin32* gw = dynamic_cast<osgViewer::GraphicsWindowWin32*>(
             viewer.getCamera()->getGraphicsContext()))
     {
-        const bool vsOn = std::getenv("TW_VSYNC") && std::atoi(std::getenv("TW_VSYNC")) == 1;
         gw->makeCurrent();
-        gw->setSyncToVBlank(vsOn);
+        gw->setSyncToVBlank(twVsyncStart);
         gw->releaseContext();
     }
 #endif
 
-    const int fbWidth = kWinW, fbHeight = kWinH;
-    // Internal render size (AppUI.js Performance > Quality > Render scale). The window stays
+    // Wave 14 (perf4): hand the realised window to the runtime window controller (window.inc). It
+    // remembers the windowed preset, the monitor rect and the vsync state, and its setFullscreen()/
+    // setResolution() only move the borderless window rect. Then enter fullscreen if asked; the
+    // window's client size follows and the present viewport is synced every frame.
+    if (osgViewer::GraphicsWindow* winGw = dynamic_cast<osgViewer::GraphicsWindow*>(
+            viewer.getCamera()->getGraphicsContext()))
+        twWindow::init(winGw, kWinW, kWinH, twVsyncStart);
+    if (twInteractive && twStartFs) twWindow::setFullscreen(true);
+
+    // Internal output size. Interactive: the desktop (2560x1440 here), independent of the window
+    // size, so switching fullscreen/windowed only rescales the final present blit. --shot: the
+    // window's requested size exactly as before (2560x1267 / 960x540 keep their pixel grid/hash).
+    const int fbWidth = twInteractive ? (int)screenW : kWinW;
+    const int fbHeight = twInteractive ? (int)screenH : kWinH;
+    // Internal render size (AppUI.js Performance > Quality > Render scale). The output stays
     // fbWidth x fbHeight; only the scene FBOs shrink and the final composite upscales.
     int renderW = fbWidth, renderH = fbHeight;
     {
@@ -4610,7 +4807,7 @@ int main(int argc, char** argv)
     // A single still (--shot without TW_SEQ) is the reference's dt=0 bench case, so it freezes at
     // 1.0 by default -- that is the exposure every P2-P6 still was calibrated against, and it is what
     // the reference's ?bench&shots renders with.
-    // g_v.adaptMode is the panel's 曝光适应 select (TW_ADAPT seeds it in readEnv). A single still is
+    // g_v.adaptMode is the panel's 鏇濆厜閫傚簲 select (TW_ADAPT seeds it in readEnv). A single still is
     // the reference's dt=0 bench case and freezes at 1.0 unless TW_ADAPT names a mode.
     const bool adaptShot = (!std::getenv("TW_ADAPT") && wantShot && seqCount <= 1);
 
@@ -4703,6 +4900,24 @@ int main(int argc, char** argv)
         tw_tune::cbSpectrum = twOnSpectrum;
         tw_tune::cbFov = twOnFov;
         tw_tune::cbFreeCam = twOnFreeCam;
+        // Wave 14 (perf4): display/window glue for the panel's 鏄剧ず group (hooks defined in
+        // tunables.inc, ux5). The panel only ever calls these; the real work is window.inc.
+        tw_tune::cbSetResolution = [](int w, int h) { twWindow::setResolution(w, h); };
+        tw_tune::cbSetFullscreen = [](bool on) { twWindow::setFullscreen(on); };
+        tw_tune::cbSetVSync = [](bool on) { return twWindow::setVSync(on); };
+        tw_tune::cbDisplaySync = []()
+        {
+            int ww = 0, wh = 0, ow = 0, oh = 0, dw = 0, dh = 0;
+            twWindow::currentWindowSize(ww, wh);
+            twWindow::currentOutputSize(ow, oh);
+            twWindow::desktopSize(dw, dh);
+            tw_tune::g_v.fullscreen = twWindow::isFullscreen();
+            tw_tune::g_v.vsync = twWindow::isVSync();
+            tw_tune::g_v.winW = ww; tw_tune::g_v.winH = wh;
+            tw_tune::g_v.outW = ow; tw_tune::g_v.outH = oh;
+            tw_tune::g_v.deskW = dw; tw_tune::g_v.deskH = dh;
+            tw_tune::g_v.dispReady = twWindow::ready();
+        };
         if (wantPanel) tw_tune::build();
         // Offscreen panel evidence: dump every page as PNG and leave without rendering a frame.
         if (tw_tune::g_panelShotDone) return 0;
@@ -4763,13 +4978,13 @@ int main(int argc, char** argv)
         twInstallSnapshot(snapCam, shotPath, snapFrames);
     }
     // P2 warm-up (Wave 7): the fish schools are generated on the first frame the eye is under the
-    // surface (buildFishNow() in the deferred path below) …~1.5 s of CPU generation inside the
+    // surface (buildFishNow() in the deferred path below) 鈥1.5 s of CPU generation inside the
     // timed loop. The "waterline" and "under" review cameras start below the surface, which is why
     // their 122-frame average was 33-35 fps while their steady EMA was 85-97: the average was
     // paying for the bake, not for the frame. Build the fish node here, hidden, before the loop
     // starts: visibility stays off and the simulation is not stepped, so frame 0..N and the
     // captured still are identical to the deferred path; only the generation time moves out of the
-    // average (it stays in the start-up time: +~1.4 s for an underwater start only …the condition
+    // average (it stays in the start-up time: +~1.4 s for an underwater start only 鈥he condition
     // is the same one the frame loop uses at frame 0: eye below the swash level, or TW_FISHABOVE).
     // TW_NOPREWARM=1 is the diagnostic switch for the A/B (same exe, bake stays inside the loop).
     const char* noPrewarm = std::getenv("TW_NOPREWARM");
@@ -4840,6 +5055,10 @@ int main(int argc, char** argv)
                 osg::Vec3(0.0f, 0.0f, 1.0f));
         }
         twPostSetMotion(viewer.getCamera());
+        // Wave 14 (perf4): present viewport follows the current window client area; the internal
+        // output stays at the desktop size (--shot keeps g_presentW/H at 0 = window == output).
+        if (twInteractive && twWindow::ready())
+            twWindow::currentWindowSize(g_presentW, g_presentH);
         syncPostViewport(viewer.getCamera());
         const osg::Vec3d warmEye = viewer.getCamera()->getInverseViewMatrix().getTrans();
         const osg::Vec3 warmEye3((float)warmEye.x(), (float)warmEye.y(), (float)warmEye.z());
@@ -4930,6 +5149,9 @@ int main(int argc, char** argv)
         if (warmFish) twFishSetVisible(true);
         for (int i = 0; i < renderWarmFrames; ++i)
         {
+            // Wave 14 (perf4): both prepasses run in every warm-up frame so their targets hold the
+            // frame-0 state when the alternating cadence starts at frame 0 (even = normal-depth).
+            twPerfPrepassMasks(0, true);
             viewer.advance();
             viewer.eventTraversal();
             viewer.updateTraversal();
@@ -5117,6 +5339,10 @@ int main(int argc, char** argv)
                 osg::Vec3(0.0f, 0.0f, 1.0f));
         }
         twPostSetMotion(viewer.getCamera());
+        // Wave 14 (perf4): the window may have changed mode this frame (F11 / Alt+Enter / panel);
+        // the present viewport follows the client rect while the render targets never change.
+        if (twInteractive && twWindow::ready())
+            twWindow::currentWindowSize(g_presentW, g_presentH);
         syncPostViewport(viewer.getCamera());
         osg::Vec3d eye = viewer.getCamera()->getInverseViewMatrix().getTrans();
         g_eye->set(osg::Vec3((float)eye.x(), (float)eye.y(), (float)eye.z()));
@@ -5439,6 +5665,9 @@ int main(int argc, char** argv)
         }
     }
     twProfMark(7);
+    // Wave 14 (perf4): interactive prepass cadence (normal-depth on even frames, scene copy on odd;
+    // no-op in --shot). Set before cull so the skipped cameras are not traversed at all.
+    twPerfPrepassMasks(frame, false);
     // Same order as ViewerBase::frame(), split so TW_PROF can attribute the OSG update phase
     // (animation/uniform callbacks) separately from cull+draw+swap.
     viewer.advance();

@@ -156,6 +156,9 @@ static const Color DARK    (255,   3,   7,  11);
 // window (so its periodic repaint costs a 326x122 UpdateLayeredWindow, not a full-screen one);
 // start/help own the whole client rect; the photo hint is a small pill at the bottom.
 static const int kHudW = 326, kHudH = 122, kHudX = 16, kHudY = 16;
+// Wave 14 (ux5): HUD with the fps/CPU row hidden is shorter; the fps-only pill is its own small
+// card (so "帧率浮层" can be on while the full HUD is off).
+static const int kHudHNoFps = 90, kFpsW = 182, kFpsH = 40;
 static const int kPhotoW = 200, kPhotoH = 40, kPhotoBottom = 56;
 static const int kHelpW = 960, kHelpH = 464;
 
@@ -655,6 +658,17 @@ static void setPhoto(bool on, const char* how)
 static bool startVisible() { return g_s.enabled && g_s.startVisible; }
 static bool inputBlocked() { return g_s.enabled && g_s.startVisible; }
 
+// Wave 14 (ux5): HUD / fps-overlay selection. 2 = full HUD, 1 = fps/CPU pill only, 0 = nothing.
+// The panel's HUD/浮层 toggles write tw_tune::g_v.showHud/showFps; start / help / photo always win
+// (the photo mode, like --shot, hides every overlay element).
+static int hudMode()
+{
+    if (g_s.startVisible || g_s.helpVisible || g_s.photo) return 0;
+    if (tw_tune::g_v.showHud) return 2;
+    if (tw_tune::g_v.showFps) return 1;
+    return 0;
+}
+
 // ---------------------------------------------------------------------------- key entry point
 // Called first from TimeScaleHandler::handle for every KEYDOWN. Returning true consumes the key;
 // false lets the existing H/T/M/+/-/0 branches run (and lets space jump, Esc release the mouse).
@@ -684,7 +698,23 @@ static bool onKey(int k)
         if (g_s.helpVisible) { closeHelp("Esc"); return true; }
         if (g_s.photo) { setPhoto(false, "Esc"); return true; }
         if (g_s.startVisible) return true;   // no-op; one way to leave the start screen
+        // Wave 14 (ux5): Esc order = help -> photo -> panel -> release the mouse. Closing the panel
+        // here consumes the key, so the player does NOT also drop the capture in the same press;
+        // the next Esc (panel hidden) falls through and releases the mouse.
+        if (tw_tune::panelVisible()) { tw_tune::hide("Esc"); return true; }
         return false;                        // player Input releases the mouse on Esc
+    }
+    // Wave 14 (ux5): Tab cycles the settings pages while the panel is open (Shift+Tab backwards);
+    // consumed so it never reaches the player. Without the panel the key is left alone.
+    if (k == osgGA::GUIEventAdapter::KEY_Tab)
+    {
+        if (tw_tune::panelVisible())
+        {
+            const bool back = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            tw_tune::panelNextTab(back ? -1 : 1);
+            return true;
+        }
+        return false;
     }
     if (f1 || question)
     {
@@ -722,10 +752,23 @@ static bool onKey(int k)
 }
 
 // ---------------------------------------------------------------------------- HUD
+// Idle key hints. Short enough for the 326 px card (internal text width 294 px) and mode-aware, so
+// the Shift / Space hints the playtest asked for are visible without crowding H / F1 / P; a player
+// interaction prompt replaces the whole row (see paintHud).
+static const char* idleHint()
+{
+    if (twPlayer::g_active && twPlayer::g_s.mode == 1)
+        return "Shift 快游 · 空格 上浮 · H 设置 · F1 控制 · P 拍照";
+    if (twPlayer::g_active && (twPlayer::g_s.mode == 2 || twPlayer::g_s.mode == 3))
+        return "E 交互 · V 视角 · H 设置 · F1 控制 · P 拍照";
+    return "Shift 奔跑 · 空格 跳 · H 设置 · F1 控制 · P 拍照";
+}
+
 static void paintHud(Graphics& g, int w, int h)
 {
     const float u = g_s.scale;
     const float Wd = (float)w, Hd = (float)h;
+    const bool withFps = tw_tune::g_v.showFps;
     {
         // dark glass card; the window is exactly the card, so rounded corners are real alpha 0
         fillRound(g, 0.5f, 0.5f, Wd - 1.0f, Hd - 1.0f, 13.0f * u, col(222, 10, 16, 23));
@@ -747,6 +790,8 @@ static void paintHud(Graphics& g, int w, int h)
                          9.0f * u, 36.0f * u, 18.0f * u, SUN, StringAlignmentFar);
     }
     // FPS: big number in the level colour, unit beside it, CPU cost right aligned on the same row.
+    // Hidden when the panel's 帧率/CPU 浮层 toggle is off (the card then shrinks to kHudHNoFps).
+    if (withFps)
     {
         const int fpsInt = (int)(g_fps + 0.5f);
         const bool have = g_fps > 0.5f;
@@ -765,28 +810,59 @@ static void paintHud(Graphics& g, int w, int h)
     }
     // mode row: aqua dot + Chinese mode name; muted marker on the right (M key state).
     {
+        const float my = (withFps ? 69.0f : 27.0f) * u;
         SolidBrush dot(AQUA);
-        const float dy = 80.0f * u;
+        const float dy = my + 11.0f * u;
         g.FillEllipse(&dot, 18.0f * u, dy, 6.0f * u, 6.0f * u);
-        drawTextUtf8(g, g_f.hud, modeName(), 30.0f * u, 69.0f * u, 190.0f * u, 26.0f * u, INK);
+        drawTextUtf8(g, g_f.hud, modeName(), 30.0f * u, my, 190.0f * u, 26.0f * u, INK);
         if (tw_audio::isMuted())
-            drawTextUtf8(g, g_f.hudSmall, "静音", Wd - 16.0f * u - 42.0f * u, 71.0f * u,
+            drawTextUtf8(g, g_f.hudSmall, "静音", Wd - 16.0f * u - 42.0f * u, my + 2.0f * u,
                          42.0f * u, 22.0f * u, SUN, StringAlignmentFar);
     }
     // key hints, bottom row
-    line(g, 16.0f * u, 94.0f * u, Wd - 16.0f * u, 94.0f * u, col(40, 80, 110, 125), 1.0f);
+    const float ly = Hd - 28.0f * u, hy = Hd - 26.0f * u, py = Hd - 32.0f * u;
+    line(g, 16.0f * u, ly, Wd - 16.0f * u, ly, col(40, 80, 110, 125), 1.0f);
     // M2 N8: when the player has an interaction prompt ("E Board boat", "E Take helm", ...) it
     // replaces the key hints in the bottom row; the pill is the only place the player learns that
     // E does something here. Falls back to the idle hints otherwise.
+    // Wave 14 (ux5): the prompt is now a real aqua pill with the larger HUD font, so "E Step
+    // ashore" / "E Take the helm" read clearly against bright sand / water; the priority order
+    // (near helm > step ashore > jump overboard) lives in boat_controller.inc.
     if (twPlayer::g_s.prompt[0])
     {
         const std::string pr = twPlayer::g_s.prompt;
-        drawTextUtf8(g, g_f.hudSmall, pr.c_str(), 16.0f * u, 96.0f * u,
-                     Wd - 32.0f * u, 20.0f * u, AQUA, StringAlignmentCenter);
+        fillRound(g, 12.0f * u, py, Wd - 24.0f * u, 27.0f * u, 9.0f * u, col(234, 12, 40, 44));
+        strokeRound(g, 12.5f * u, py + 0.5f * u, Wd - 25.0f * u, 26.0f * u, 9.0f * u,
+                    col(214, 74, 190, 184), 1.0f);
+        drawTextUtf8(g, g_f.hud, pr.c_str(), 16.0f * u, py + 2.0f * u,
+                     Wd - 32.0f * u, 24.0f * u, AQUA_HI, StringAlignmentCenter);
     }
     else
-        drawTextUtf8(g, g_f.hudSmall, "H 设置 · F1 控制 · P 拍照", 16.0f * u, 96.0f * u,
+        drawTextUtf8(g, g_f.hudSmall, idleHint(), 16.0f * u, hy,
                      Wd - 32.0f * u, 20.0f * u, col(228, 170, 190, 200), StringAlignmentCenter);
+}
+
+// FPS / CPU only pill: used when "HUD 显示" is off but "帧率 / CPU 浮层" is on. Same 326-wide glass
+// look, just the two live numbers; 182x40 at the same top-left anchor as the full card.
+static void paintFpsPill(Graphics& g, int w, int h)
+{
+    const float u = g_s.scale;
+    const float Wd = (float)w, Hd = (float)h;
+    fillRound(g, 0.5f, 0.5f, Wd - 1.0f, Hd - 1.0f, 12.0f * u, col(222, 10, 16, 23));
+    strokeRound(g, 0.5f, 0.5f, Wd - 1.0f, Hd - 1.0f, 12.0f * u, col(82, 150, 205, 225), 1.0f);
+    line(g, 12.0f * u, 1.5f * u, Wd - 12.0f * u, 1.5f * u, col(26, 255, 255, 255), 1.0f);
+    const int fpsInt = (int)(g_fps + 0.5f);
+    const bool have = g_fps > 0.5f;
+    char fps[24];
+    if (have) std::snprintf(fps, sizeof(fps), "%d fps", fpsInt);
+    else std::snprintf(fps, sizeof(fps), "-- fps");
+    Color fc = INK3;
+    if (have) fc = (g_fps >= 50.0f) ? AQUA : (g_fps >= 30.0f ? SUN : CORAL);
+    drawTextUtf8(g, g_f.hud, fps, 14.0f * u, 7.0f * u, 74.0f * u, 26.0f * u, fc);
+    char cpu[40];
+    std::snprintf(cpu, sizeof(cpu), "CPU %.1f ms", g_cpuMs);
+    drawTextUtf8(g, g_f.hudSmall, cpu, Wd - 14.0f * u - 92.0f * u, 12.0f * u, 92.0f * u,
+                 20.0f * u, col(220, 170, 190, 200), StringAlignmentFar);
 }
 
 static void paintPhoto(Graphics& g, int w, int h)
@@ -864,15 +940,24 @@ static void paintStart(Graphics& g, int w, int h)
                      StringAlignmentCenter);
     }
 
+    // Wave 14 (ux5): a one-line Chinese caption right under the CTA so "Enter / Space / 点击开始" is
+    // unambiguous for a Chinese player; the English CTA pill is kept exactly as before.
+    drawTextShadow(g, g_f.hint, W("点击画面，或按 Enter / Space 开始"),
+                   cx - 230.0f * u, cy + 141.0f * u, 460.0f * u, 20.0f * u,
+                   col(242, 248, 252, 253), StringAlignmentCenter, 0.0f, 2.0f * u, 160);
+
     // key hints bar (ui.css .tw-start-keys): dark glass behind the hints because the scene behind
-    // them is bright sand/sky.
+    // them is bright sand/sky. Wave 14 (ux5): two short lines — movement / interaction first, then
+    // the "after you start" keys (H settings, F1 sheet, P photo, F free camera, Esc releases mouse).
     {
-        const float bw = 500.0f * u, bh = 40.0f * u;
-        const float bx = cx - bw * 0.5f, by = cy + 158.0f * u;
+        const float bw = 620.0f * u, bh = 58.0f * u;
+        const float bx = cx - bw * 0.5f, by = cy + 162.0f * u;
         fillRound(g, bx, by, bw, bh, 14.0f * u, col(112, 8, 14, 22));
         strokeRound(g, bx + 0.5f, by + 0.5f, bw - 1.0f, bh - 1.0f, 14.0f * u, col(26, 255, 255, 255), 1.0f);
-        drawTextUtf8(g, g_f.hint, "WASD 移动 · 鼠标 视角 · E 交互 · H 设置 · F1 全部控制", bx, by, bw, bh,
-                     col(238, 242, 247, 250), StringAlignmentCenter);
+        drawTextUtf8(g, g_f.hint, "WASD 移动 · 鼠标 视角 · Shift 奔跑 · 空格 跳/上浮 · E 交互",
+                     bx, by + 6.0f * u, bw, 22.0f * u, col(238, 242, 247, 250), StringAlignmentCenter);
+        drawTextUtf8(g, g_f.hint, "开始后：H 设置 · F1 控制表 · P 拍照 · F 自由相机 · Esc 释放鼠标",
+                     bx, by + 30.0f * u, bw, 22.0f * u, col(212, 226, 235, 240), StringAlignmentCenter);
     }
 
     // version + F1 hint, bottom corners
@@ -893,7 +978,7 @@ struct HelpRow { const char* keys[4]; int nkeys; const char* text; };
 
 static const HelpRow kHelpMove[] = {
     { { "W", "A", "S", "D" }, 4, "Move" },
-    { { "Mouse" }, 1, "Look around (click to grab)" },
+    { { "Mouse" }, 1, "Look (click to grab)" },
     { { "Shift" }, 1, "Sprint, boat boost" },
     { { "Space" }, 1, "Jump, swim up" },
     { { "C" }, 1, "Crouch, dive" },
@@ -910,9 +995,12 @@ static const HelpRow kHelpInteract[] = {
 };
 static const HelpRow kHelpUi[] = {
     { { "H" }, 1, "设置面板" },
+    { { "Tab" }, 1, "切换设置页（面板打开时）" },
     { { "P" }, 1, "Photo mode (hide interface)" },
     { { "F1", "?" }, 2, "This sheet" },
-    { { "Esc" }, 1, "Close sheet / exit photo" },
+    { { "F11", "Alt+Enter" }, 2, "Toggle fullscreen" },
+    { { "Esc" }, 1, "Close panel / sheet / photo" },
+    { { "Esc" }, 1, "Release mouse (in game)" },
 };
 
 static void paintHelp(Graphics& g, int w, int h)
@@ -941,7 +1029,8 @@ static void paintHelp(Graphics& g, int w, int h)
     // header
     drawTextUtf8(g, g_f.helpTitle, "Controls", cx0 + 32.0f * u, cy0 + 18.0f * u, cw - 120.0f * u,
                  36.0f * u, INK);
-    drawTextUtf8(g, g_f.helpSub, "Click the view to capture the mouse. Esc releases it.",
+    drawTextUtf8(g, g_f.helpSub,
+                 "Click the view to grab the mouse. Esc releases it; with the panel open, Esc closes the panel first.",
                  cx0 + 32.0f * u, cy0 + 55.0f * u, cw - 120.0f * u, 20.0f * u, INK3);
     {
         const float bx = cx0 + cw - 32.0f * u - 30.0f * u, by = cy0 + 22.0f * u;
@@ -1012,7 +1101,13 @@ static void paintAll(Graphics& g, int w, int h)
     }
     else if (g_s.startVisible) paintStart(g, w, h);
     else if (g_s.photo) paintPhoto(g, w, h);
-    else if (g_s.hud) paintHud(g, w, h);
+    else
+    {
+        // Wave 14 (ux5): full HUD vs fps/CPU pill only vs nothing (panel toggles, see hudMode()).
+        const int hm = hudMode();
+        if (hm == 2) paintHud(g, w, h);
+        else if (hm == 1) paintFpsPill(g, w, h);
+    }
 }
 
 static void paintOverlayNow()
@@ -1038,8 +1133,7 @@ static void paintOverlayNow()
     const double paintMs = qpcMs() - t0;
     g_s.paintMsSum += paintMs;
     ++g_s.paintCount;
-    if (std::getenv("TW_SHELL_LOG")
-        && !(g_s.hud && !g_s.startVisible && !g_s.helpVisible && !g_s.photo))
+    if (std::getenv("TW_SHELL_LOG") && hudMode() == 0)
         OSG_NOTICE << "[Tidewater] shell: overlay paint " << paintMs << " ms (" << g_s.tgtW << "x"
                    << g_s.tgtH << ")" << std::endl;
     g_s.offX = g_s.tgtOffX; g_s.offY = g_s.tgtOffY;
@@ -1301,15 +1395,20 @@ static void layoutTarget()
             oy = g_s.clientH - (int)(kPhotoBottom * u + 0.5f) - h;
             vis = true;
         }
-        else if (g_s.hud)
+        else
         {
-            w = (int)(kHudW * u + 0.5f);
-            h = (int)(kHudH * u + 0.5f);
-            ox = (int)(kHudX * u + 0.5f);
-            oy = (int)(kHudY * u + 0.5f);
-            if (ox + w > g_s.clientW) ox = std::max(0, g_s.clientW - w);
-            if (oy + h > g_s.clientH) oy = std::max(0, g_s.clientH - h);
-            vis = true;
+            const int hm = hudMode();
+            if (hm == 2 || hm == 1)
+            {
+                w = (int)((hm == 2 ? kHudW : kFpsW) * u + 0.5f);
+                h = (int)((hm == 2 ? (tw_tune::g_v.showFps ? kHudH : kHudHNoFps) : kFpsH) * u
+                          + 0.5f);
+                ox = (int)(kHudX * u + 0.5f);
+                oy = (int)(kHudY * u + 0.5f);
+                if (ox + w > g_s.clientW) ox = std::max(0, g_s.clientW - w);
+                if (oy + h > g_s.clientH) oy = std::max(0, g_s.clientH - h);
+                vis = true;
+            }
         }
     }
     if (vis != g_s.tgtVisible || ox != g_s.tgtOffX || oy != g_s.tgtOffY || w != g_s.tgtW || h != g_s.tgtH)
@@ -1547,7 +1646,7 @@ static void frame(int frame)
 
     // HUD refresh: 5 Hz is plenty for FPS/clock and keeps the 326x122 layered update off the
     // frame budget (the full-screen keyart/help is only rendered on state/size changes).
-    if (g_s.tgtVisible && !g_s.photo && !g_s.startVisible && !g_s.helpVisible && g_s.hud)
+    if (g_s.tgtVisible && hudMode() != 0)
     {
         const double now = (double)GetTickCount64() * 0.001;
         if (now - g_s.lastHudPaint > 0.20)

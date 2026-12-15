@@ -71,6 +71,12 @@ static bool g_twTaaU = false;
 // full window and lets the GPU's linear filter upscale. These two are the window size, so the post
 // camera's viewport and the post shaders' pixel-size maths stay in output pixels.
 static int g_outW = 0, g_outH = 0;
+// Wave 14 (perf4): size of the client area the present pass blits into. In interactive mode the
+// internal output is fixed at the desktop size (g_outW x g_outH) while the window can be a smaller
+// 16:9 preset or the monitor rect; the present camera's viewport follows THIS, so the finished
+// 2560x1440 image is simply scaled into the window by the GPU. 0 = fall back to g_outW x g_outH
+// (the old behaviour, kept for --shot where the window IS the requested output size).
+static int g_presentW = 0, g_presentH = 0;
 
 #ifndef GL_DEPTH_COMPONENT24
 #define GL_DEPTH_COMPONENT24 0x81A6
@@ -1204,6 +1210,9 @@ static void syncPostViewport(osg::Camera* mainCamera)
     // camera's viewport is the smaller render size and copying it here shrank the presented image
     // (and every screenshot) to the render resolution instead of upscaling it.
     int w = g_outW, h = g_outH;
+    // Wave 14 (perf4): interactive mode presents the fixed-size output into the current window
+    // client area (16:9 presets / monitor rect), so the present viewport follows the window.
+    if (g_presentW > 0 && g_presentH > 0) { w = g_presentW; h = g_presentH; }
     if (w <= 0 || h <= 0)
     {
         const osg::Viewport* vp = mainCamera ? mainCamera->getViewport() : 0;

@@ -47,7 +47,13 @@ vec3 twImpColor(float seed, float cr, float leaf, float bright, bool isGroup1)
     vec3 barkC = mix(twSrgbHex(0x1c1a13), twSrgbHex(0x2e2b20), (bright - 0.4) / 0.5);
     vec3 c = mix(barkC, lc, smoothstep(0.05, 0.55, leaf));
     // far crowns keep their green through the haze
-    return max(mix(vec3(twLuma(c)), c, 1.25), vec3(0.0));
+    c = mix(vec3(twLuma(c)), c, 1.25);
+    // Wave 14 (forest5): the forest read 10-20% too green against the reference in the forest
+    // views (village/aerial/tLowSun): the reference's hillside canopy is a browner olive
+    // (R/G ~0.9, B/G ~0.65) than this build's leaf paint - the green channel ran 10-20% high
+    // wherever crowns covered the slope. A small warm shift on the crown albedo only (not a
+    // scene-wide grade, and the near canopy gets the same factor so the LOD hand-over matches).
+    return max(c * vec3(1.14, 0.94, 1.14), vec3(0.0));
 }
 
 // one frame: the frame's direction, the view ray re-projected on its plane
