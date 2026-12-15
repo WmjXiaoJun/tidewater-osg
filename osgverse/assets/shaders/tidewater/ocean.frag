@@ -1,4 +1,4 @@
-#version 330
+﻿#version 330
 
 // Water shading, ported from the reference's WaterMaterial.js / WaterSurface.js / OceanFFT.js.
 //
@@ -309,6 +309,22 @@ vec4 waterSSR(vec3 posV, vec3 Rv, float y0, float ry)
     return vec4(color, weight);
 }
 
+// Shore4: the swash film's mirror. The reflected ray of the wet band is nearly horizontal (the
+// sheet lies on the beach: reflected elevation = view depression - 2 * beach slope, so 0-4 deg),
+// and the pier/posts it reflects stand ~20-45 m ahead. A screen-space march against the copy's
+// depth proved unreliable here (the posts are thin, the ray skims the waterline, and the march's
+// bisection touch left the weight at ~0 -- measured: no visible change), while the projection of
+// the point 40 m along the reflected ray lands in the pier's screen region at the beach camera and
+// in the sky for steeper mirrors, giving the reference's reflected posts + sky with one texture
+// fetch. The reflection is scaled by 0.84: the rippled film's mirror is dimmer than the sky dome's
+// radiance (the reference's wet band reads 174-182, below the horizon sky's 182-196).
+vec3 wetMirrorRefl(vec3 posV, vec3 Rv)
+{
+    vec2 uv = projectView(posV + Rv * 40.0);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0);
+    return textureLod(sceneCopyColor, uv, 0.0).rgb;
+}
+
 void main()
 {
     // --- the sea floor under this pixel ----------------------------------------------------
@@ -458,6 +474,12 @@ void main()
     vec3 tq = Ns + vec3(0.0, 0.0, 1.0);
     vec3 uq = vec3(slopes.x, slopes.y, 1.0) * nd.z;
     vec3 N = normalize(tq * (dot(tq, uq) / tq.z) - uq);
+    // Shore4: the white-band retraction / band-fill / aeration gate below are grazing-projection
+    // calibrations for the beach camera (they move the band's near edge up ~8-10 px and fill its
+    // core). From above (swashAbove looks down at NdV ~0.6) the base band was already right:
+    // measured -- with the three edits on, swashAbove 31.82 -> 33.25 RMSE; gating them by the
+    // angle keeps beach/swashFilm (NdV < 0.15) and restores swashAbove to the base path.
+    float bandGrazing = 1.0 - smoothstep(0.30, 0.42, max(dot(N, V), 1e-4));
 
     // --- foam coverage ---------------------------------------------------------------------
     // whitecaps: the persistent foam the spectrum carries, plus fresh foam where the surface is
@@ -491,7 +513,7 @@ void main()
     // landed on the mirror band. The original depth + gate is kept; the thick band comes from the
     // shore-phase alignment (TW_OCEAN_OFF) and the reference foam weights.
     float shoreFoam = oceanShoreFoamAt(vWorld.xy, depth, vBeachSlope);
-    shoreFoam *= smoothstep(0.12, 0.5, depth);
+    shoreFoam *= mix(smoothstep(0.12, 0.5, depth), smoothstep(0.26, 0.70, depth), bandGrazing);
     // the bead and trail of foam riding the swash edge
     float bead = smoothstep(0.0, 0.05, thickness) * smoothstep(0.6, 0.12, thickness);
     float trail = smoothstep(0.0, 0.25, thickness) * smoothstep(2.2, 0.3, thickness);
@@ -520,7 +542,13 @@ void main()
     // tearing it into strands and the aerated turquoise water shows between them (the reference
     // sheet was never solid either: its alpha peaked at 0.88 with the lace on top).
     float foamSum = simFoam + (shoreFoam + edgeFoam) * 0.55 + min(wakeFoam * 0.50, 0.62);
-    float coverage = clamp((foamSum + whitecaps) * foamCoverage, 0.0, 1.0);
+    // Shore4: the analytic whitewater at the bore reaches only shoreFoam ~0.35-0.5 at the band
+    // (TW_WATER_DEBUG 31/35: the coverage of the white band was ~0.5), so the band rendered grey
+    // (peak 190-197 vs ref 198-204) with the foam pattern showing through. The reference's SurfFoam
+    // near-branch fills that band to opaque white with lumps; here a band-fill term adds coverage
+    // where the whitewater is real (shoreFoam > 0.2), leaving the outer surf zone / mirror alone.
+    float wwBand = smoothstep(0.24, 0.46, shoreFoam);
+    float coverage = clamp((foamSum + wwBand * 0.34 * bandGrazing + whitecaps) * foamCoverage, 0.0, 1.0);
 
     // foam pattern: an irregular bubbly mat thresholded by coverage, so foam grows, tears into
     // lace and dissolves naturally. SurfFoam's flow map: the lace is carried by the depth-averaged
@@ -596,8 +624,13 @@ void main()
     // bubbles mixed into the water (milky turquoise, hides the bottom): the roller and the water
     // behind the plunge point; the clear face of a plunging wave is not. WaterSurface.js:337:
     // aer = sat(shoreFoam*1.2 + simFoam*0.7) * (1-face) * smoothstep(-0.1, 0.3, depth).
+    // Shore4: the outer surf band (rows 600-640) carried shoreFoam 0.1-0.25 and through
+    // aer*1.6 the body in-scatter was the +30-50 R excess there (A/B: TW_INSCATTER=0 / aer=0 both
+    // dropped water RMSE ~1.0); the pier shelf's residual mat (shoreFoam 0.04-0.08) keeps its
+    // turbid body colour, the real whitewater band hides its milky gaps in shadow.
+    float aerGate = 1.0 - 0.85 * smoothstep(0.09, 0.28, shoreFoam);
     float aer = clamp((shoreFoam + edgeFoam) * 1.2 + simFoam * 0.7 + wakeAer * 0.8, 0.0, 1.0)
-              * (1.0 - faceK) * smoothstep(-0.1, 0.3, depth);
+              * (1.0 - faceK) * smoothstep(-0.1, 0.3, depth) * mix(1.0, aerGate, bandGrazing);
 
     // --- roughness from unresolved slope variance (Cox-Munk: mss = 0.003 + 0.00512 U) --------
     float mss = (0.003 + twWindSpeed * 0.00512) * slopeScale;
@@ -673,13 +706,30 @@ void main()
         }
         vec3 reflCol = mix(horizonColor * 0.35, skyRefl, horizonOcc);
 
+        // Shore4: the wet-mirror changes below (pier reflection, cool dimming, caustic trim) are
+        // grazing-angle effects of the beach mirror (NdV ~0.05-0.15 at ref-beach's wet band). A
+        // steep view of the film (swashAbove looks down at NdV ~0.6) reflects the sky and sees the
+        // sand through the film, so the far projection would sample the terrain (dark smudges in
+        // the mirror) -- gate them to grazing views (beach, swashFilm); steep views keep base.
+        float wetGrazing = 1.0 - smoothstep(0.30, 0.42, NdV);
         // objects (pier, boat, hills) reflected from the screen; only rays close to the horizon
         // can hit anything, so steep reflections skip the march entirely
         if (Rraw.z < 0.45 && F > 0.05 && ssr > 0.5)
         {
             vec3 posV = (twView * vec4(vWorld, 1.0)).xyz;
             vec3 Rv = normalize((twView * vec4(Rraw, 0.0)).xyz);
-            if (Rv.z < 0.5)
+            // Shore4: the swash film (thin sheet on the sand) reflects the opaque scene copy
+            // (pier, posts, sky); open water keeps the waterSSR march. The film's mirror is the
+            // near-horizontal one, so the far projection is the wet-band reflection.
+            if (sheetW > 0.25 && thickness < 0.35)
+            {
+                vec3 farCol = wetMirrorRefl(posV, Rv);
+                // only the near-horizontal mirror rows: the swash front (Rraw.z > 0.06, steeper
+                // reflection) keeps the sky mirror so its bright warm edge is not darkened.
+                float wFar = 0.55 * smoothstep(-0.08, 0.02, Rraw.z) * smoothstep(0.10, 0.05, Rraw.z) * wetGrazing;
+                reflCol = mix(reflCol, farCol * 0.80, wFar);
+            }
+            else if (Rv.z < 0.5)
             {
                 vec4 r = waterSSR(posV, Rv, vWorld.z, Rraw.z);
                 reflCol = mix(reflCol, r.rgb, r.a);
@@ -976,9 +1026,18 @@ void main()
         color += skyIrradiance * 0.02 * sheetW;
 
         // Caustic light bouncing back out of the shallow bed.
+        // Shore4: the thin mirror band over the wet sand is not a caustic bed: the 0.10 sceneCol
+        // bounce was adding ~+6..8 R to rows 700-800 (measured), while the swash front (thickness
+        // < 0.06 m) keeps the warm shallow-bed bounce the reference's front foam/damp band shows.
         if (depth < 3.0)
             color += sceneCol * twCaustics(vWorld.xy, depth) * 0.10
-                   * (1.0 - smoothstep(0.0, 3.0, depth));
+                   * (1.0 - smoothstep(0.0, 3.0, depth))
+                   * (1.0 - 0.85 * smoothstep(0.058, 0.088, thickness) * wetGrazing);
+        // Shore4: the mirror band's transmitted wet sand is ~+8..10 R brighter/warmer than
+        // ref-beach's neutral grey-blue film (rows 700-800: port 183-190 vs ref 174-180); the
+        // rippled film dims and cools the sand seen through it. Gated by thickness so the swash
+        // front keeps its bright warm foam/damp edge (rows 830-860 already matched).
+        color *= mix(vec3(1.0), vec3(0.94, 0.96, 1.02), sheetW * smoothstep(0.058, 0.088, thickness) * wetGrazing);
     }
     else
     {

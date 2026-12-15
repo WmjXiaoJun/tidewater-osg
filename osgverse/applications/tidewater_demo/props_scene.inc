@@ -73,6 +73,14 @@ namespace twStall
         // darkened to the shade value the 2560 reference shows (counter front ~0.13 sRGB) and the
         // walls are built from horizontal boards over a dark backing below, so the seams show.
         auto plank = [&](float k) { return osg::Vec4(osg::Vec3(0.232f, 0.188f, 0.140f) * k, 1.0f); };
+        // The reference's StallKit uses the dark weathered Poly-Haven boards:
+        //   WALL (s_weathered_brown_planks, mean sRGB ~96,75,57 = linear ~0.11,0.07,0.04) on the
+        //   back wall / side walls / counter front; DECK (s_weathered_planks, ~80,67,59 = 0.08) on
+        //   the posts, battens and counter top. The port's flat plank() base is ~2x brighter in
+        //   linear than those textures, which is why the shaded back wall read 108,95,79 against
+        //   the reference's 54,47,44 while the sunlit side wall matched. `wall`/`deck` scale the
+        //   same tint to the reference's albedo means; wood.frag adds the grain/knots for twStall.
+        auto deckK = [&](float k) { return plank(k * 0.42f); };
         const float hw = 1.3f;
 
         // floor, posts (a little out of true), eave beams
@@ -82,14 +90,14 @@ namespace twStall
         for (int i = 0; i < 4; ++i)
             B.boxYaw(osg::Vec3(posts[i][0], posts[i][1], posts[i][2] * 0.5f),
                      osg::Vec3(0.05f, 0.05f, posts[i][2] * 0.5f), 0.02f * (u(rng) - 0.5f),
-                     plank(0.95f), 1.0f);
+                     plank(0.95f * 0.42f), 1.0f);
         B.box(osg::Vec3(0, 0.80f, 2.36f), osg::Vec3(1.36f, 0.035f, 0.06f), plank(0.46f), 0.0f);
         B.box(osg::Vec3(0, -0.80f, 2.06f), osg::Vec3(1.36f, 0.035f, 0.05f), plank(0.46f), 0.0f);
         // ---- wall boards: horizontal planks over a dark backing so the seams read as shadowed
         // gaps at 5 m (the reference's kit is textured planks; the flat slab read as one grey board).
         // `outward` picks which face the boards sit proud of (+1 = +y / +x side).
         auto boardsY = [&](float y, float halfT, float x0, float x1, float z0, float z1, int n,
-                           float base, float outward)
+                           float base, float outward, float scale)
         {
             const float xc = (x0 + x1) * 0.5f, hx = (x1 - x0) * 0.5f;
             const float zc = (z0 + z1) * 0.5f, hz = (z1 - z0) * 0.5f, bh = (z1 - z0) / n;
@@ -100,11 +108,11 @@ namespace twStall
                 const float z = z0 + (i + 0.5f) * bh;
                 const float k = base * (0.86f + 0.26f * (0.5f + 0.5f * std::sin(i * 2.31f + base * 11.7f + y * 9.1f)));
                 B.box(osg::Vec3(xc, y + outward * halfT * 0.55f, z),
-                      osg::Vec3(hx, halfT * 0.55f, bh * 0.5f - 0.007f), plank(k), 0.0f);
+                      osg::Vec3(hx, halfT * 0.55f, bh * 0.5f - 0.007f), plank(k * scale), 0.0f);
             }
         };
         auto boardsX = [&](float x, float halfT, float y0, float y1, float z0, float z1, int n,
-                           float base, float outward)
+                           float base, float outward, float scale)
         {
             const float yc = (y0 + y1) * 0.5f, hy = (y1 - y0) * 0.5f;
             const float zc = (z0 + z1) * 0.5f, hz = (z1 - z0) * 0.5f, bh = (z1 - z0) / n;
@@ -115,22 +123,22 @@ namespace twStall
                 const float z = z0 + (i + 0.5f) * bh;
                 const float k = base * (0.86f + 0.26f * (0.5f + 0.5f * std::sin(i * 2.31f + base * 11.7f + x * 9.1f)));
                 B.box(osg::Vec3(x + outward * halfT * 0.55f, yc, z),
-                      osg::Vec3(halfT * 0.55f, hy, bh * 0.5f - 0.007f), plank(k), 0.0f);
+                      osg::Vec3(halfT * 0.55f, hy, bh * 0.5f - 0.007f), plank(k * scale), 0.0f);
             }
         };
         // back wall (boards face the interior), side walls (boards face out), counter front. The
         // counter front takes the least direct light and sits over its own shaded ground, so it is
         // darker than the side walls (the reference's front reads ~0.13 sRGB, its left side ~0.40).
-        boardsY(-0.815f, 0.015f, -hw, hw, 0.04f, 2.06f, 8, 0.84f, 1.0f);
+        boardsY(-0.815f, 0.015f, -hw, hw, 0.04f, 2.06f, 8, 0.84f, 1.0f, 0.50f);
         for (int s = -1; s <= 1; s += 2)
-            boardsX(s * 1.30f, 0.015f, -0.775f, 0.775f, 0.04f, 1.06f, 4, 0.90f, (float)s);
-        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 5, 0.72f, 1.0f);
+            boardsX(s * 1.30f, 0.015f, -0.775f, 0.775f, 0.04f, 1.06f, 4, 0.90f, (float)s, 0.50f);
+        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 5, 0.72f, 1.0f, 0.50f);
         for (int s = -1; s <= 1; s += 2)
             B.box(osg::Vec3(s * 1.24f, 0.84f, 0.53f), osg::Vec3(0.04f, 0.015f, 0.49f),
-                  plank(0.78f), 1.0f);
+                  plank(0.78f * 0.42f), 1.0f);
         // counter top and the shelf behind it
-        B.box(osg::Vec3(0, 0.86f, 1.02f), osg::Vec3(1.36f, 0.28f, 0.025f), plank(1.02f), 0.0f);
-        B.box(osg::Vec3(0, -0.63f, 0.70f), osg::Vec3(1.25f, 0.15f, 0.0175f), plank(0.84f), 0.0f);
+        B.box(osg::Vec3(0, 0.86f, 1.02f), osg::Vec3(1.36f, 0.28f, 0.025f), deckK(1.02f), 0.0f);
+        B.box(osg::Vec3(0, -0.63f, 0.70f), osg::Vec3(1.25f, 0.15f, 0.0175f), deckK(0.84f), 0.0f);
         for (int i = -1; i <= 1; ++i)
             B.box(osg::Vec3(i * 1.1f, -0.66f, 0.60f), osg::Vec3(0.015f, 0.13f, 0.09f), plank(0.8f), 1.0f);
 
@@ -154,8 +162,10 @@ namespace twStall
             // Weathered corrugated iron, not solid rust: the reference's stall roof reads as
             // gray-blue tin with rust streaks and a rusty front sheet, and the port's orange
             // sheet (0.115,0.055,0.032) dominated the top of the stall in the village view.
-            const osg::Vec4 tin = (i == 2) ? osg::Vec4(0.150f, 0.115f, 0.095f, 1)
-                                           : osg::Vec4(0.160f, 0.153f, 0.145f, 1);
+            // roof tone: -18% / the right sheet -28%: the port's sheets read 104,89,70 and 99,92,77
+            // against the reference's 92,81,66 and 79,71,60.
+            const osg::Vec4 tin = (i == 2) ? osg::Vec4(0.112f, 0.086f, 0.071f, 1)
+                                           : osg::Vec4(0.132f, 0.126f, 0.120f, 1);
             B.quadSlab(roofCorner(-1, -1), roofCorner(1, -1), roofCorner(1, 1), roofCorner(-1, 1),
                        0.012f, tin, 2.0f, hwid * 2.0f, dhalf * 2.0f);
         }
@@ -560,6 +570,19 @@ namespace twBeach
             {
                 const osg::Vec3 g = ground(44.3f, -106.2f);
                 twProp::lampPost(B, g, -2.4f, 3.3f);
+            }
+            // three extra path lights toward the upper houses (Village.js:487): the warm sources
+            // already sit in local_lights.inc at these spots; the low post + lantern fixtures were
+            // missing (the reference bake's 3.2 m footprint filter dropped them with the plaza
+            // lamp). pathLight's datum is ground - 0.25, like the reference call.
+            {
+                static const float kPathRef[3][2] = { { 33.5f, -125.5f }, { 48.0f, -130.5f },
+                                                      { 42.0f, -142.0f } };
+                for (int k = 0; k < 3; ++k)
+                {
+                    const osg::Vec3 g = ground(kPathRef[k][0], kPathRef[k][1]);
+                    twProp::pathLight(B, g + osg::Vec3(0, 0, -0.25f), 0.25f + 0.19f * k);
+                }
             }
             // two barrels by the market stall (Village.js:256)
             {

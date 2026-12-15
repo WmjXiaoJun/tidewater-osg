@@ -151,6 +151,12 @@ static void init()
             addSource(osg::Vec3(x, z, islandHeight(x, z) + 0.99f), 1.0f, 0.70f, 0.40f,
                       2.5f, 7.0f, 1);
         }
+        // Boardwalk path lights (Boardwalk.js:164-178, Village.js:98 lightEvery 70): the same
+        // fixtures twBoardwalk builds; the first one is the lantern on the right edge of the walk
+        // at ~5.6 m from the pier foot, whose warm pool on the sand is the reference's brightest
+        // foreground feature in the night village view. 2.5 / 7 / pathLight as in the reference.
+        for (const twBoardwalk::PathLight& p : twBoardwalk::pathLights())
+            addSource(osg::Vec3(p.x, p.y, p.z), 1.0f, 0.70f, 0.40f, 2.5f, 7.0f, 1);
     }
 
     // ---------------------------------------------------------------- fish-stand lantern

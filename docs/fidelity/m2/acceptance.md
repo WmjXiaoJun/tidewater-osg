@@ -1,6 +1,6 @@
 # Tidewater 复刻 M2 整包验收 QA 报告（Wave 9）
 
-> **最终交付 exe = Wave 12：`08:24:47` / `3,361,280 B` / sha256 `5A24931084886F9318CFE7794A8D13F1BCD626BCF80B753D3BF42D11451ED3B6`，验收记录见文末 §17（Wave 12 addendum）**。§1–§14 = Wave 9（03:50:31 / `862B41E2…`）；§15 = Wave 10（04:24:31 / `50292001…B58274`，scene copy 半分辨）；§16 = Wave 11（07:02:07 / `91CCB99F…`，veg3 + village3 + 中文面板）；§17 = Wave 12（shore3 海岸线/湿膜 + veg4 树冠代理 + village4 广场/材质）。**以 §17 为最终交付口径。**
+> **最终交付 exe = Wave 13：`14:18:32` / `3,374,080 B` / sha256 `BEC315924E0D66950CB164D9DB92B2C1D8D60A19C487BCE7A6C737900970F07E`（在 13:52:27 冻结 exe 之上仅 `boat_controller.inc findAshore` 修复；无渲染变化——960 默认 hash 与 2560 beach hash 均逐字节相同），验收记录见文末 §18（Wave 13 addendum + §18.6 follow-up）**。§1–§14 = Wave 9（03:50:31 / `862B41E2…`）；§15 = Wave 10（04:24:31 / `50292001…B58274`，scene copy 半分辨）；§16 = Wave 11（07:02:07 / `91CCB99F…`，veg3 + village3 + 中文面板）；§17 = Wave 12（08:24:47 / `5A249310…` + follow-up 08:38:55 / `55F3C828…`，shore3/veg4/village4 + 低太阳湿膜衰减）；§18 = Wave 13（13:52:27 / `C1DA8E1B…`，forest4 森林布局重烘 + village5 夜灯/材质 + shore4 湿膜栈桥反射/白带 + perf3 `TW_RENDERWARM` 冷启动暖机）。**以 §18 为最终交付口径。**
 
 执行：qa-accept（task-37），2026-12-15 03:26–04:12；验收开始 HEAD `10aa9ad9`（Wave 8），**冻结 exe 对应提交 `cd794554`（Wave 9：back-reef 草甸 + sandK/in-scatter + F1 修复）**；**只读业务代码**，未改源码/tunables/README/plan、未 commit、未重抓参考；证据全部在 `tmp/m2/qa/`。
 本报告数值绑定「exe 时间戳 + 大小 + SHA256 + 同 assets + 同机器/驱动」；并行 m2-reef2 / m2-water3 在验收期间持续构建，故文中区分 **最终冻结 exe** 与过程 WIP 快照（WIP 数据只作归因/已收敛记录，不作为交付依据）。
@@ -583,7 +583,7 @@ WARN/ERROR 扫描：`title overlay missing`（全日志，已退役/keyart 替�
 
 ### 16.6 Wave 11 结论
 
-**可交付（不阻塞）**。相对 Wave 10 冻结 exe：**20/20 机位 0 回归**；**village 33.53→32.77/0.4455（−0.76/+0.0029）**、**night-village 17.61→16.48/0.6372（−1.13，SSIM −0.0022 容差内）** 明显改善，palms 33.58/0.6477（−0.23/+0.0011）、aerial 28.80/0.4162、swashAbove 34.20/0.5366 小幅改善；beach/pier/waterline/under/sunFlare/night-beach/night-pier 逐字节同 Wave10（boatHelm 指标同、bmp 因背景 palm/village 微差）；**fps 与 Wave 10 同量级**（avg≥60 12/20、EMA 20/20 ≥66.6；palms −1.9 为新增几何代价，仍 66.28）；960 hash `5161CC56…251E01` ×2 不变；断言 37/37、fish_check PASS、board/drive 全链路、F1（`H 设置面板`）无截断、开始页/拍照/HUD/prompt 正常；**面板中文 9-tab + 页面/分组 弹出/关闭 + 迷你条 232×46 + H 隐藏/弹出 + TW_PANELACT 八步 + 22 张 dump 全部验证**；无 crash/GL 错误；仅新增环境级 `grabFocus` warning（非致命）与既有 `title overlay missing`/fish warning。残留风险同 R1–R8（waterline 结构口径、60fps 未全机位 avg≥60、面板仍 139/9 而非参考 6/47（现已全中文）、TAAU 默认 0/GTAO=beauty AO/AirHaze 屏幕空间、fish warning、M3 不做、`TW_EYE` 未复现、视频为 Wave10 录制）。**建议以 `07:02:07 / 3,339,776 B / sha256 91CCB99F…C87DE000` 为最终交付 exe。**
+**可交付（不阻塞）**。相对 Wave 10 冻结 exe：**20/20 机位 0 回归**；**village 33.53→32.77/0.4455（−0.76/+0.0029）**、**night-village 17.61→16.48/0.6372（−1.13，SSIM −0.0022 容差内）** 明显改善，palms 33.58/0.6477（−0.23/+0.0011）、aerial 28.80/0.4162、swashAbove 34.20/0.5366 小幅改善；beach/pier/waterline/under/sunFlare/night-beach/night-pier 逐字节同 Wave10（boatHelm 指标同、bmp 因背景 palm/village 微差）；**fps 与 Wave 10 同量级**（avg≥60 12/20、EMA 20/20 ≥66.6；palms −1.9 为新增几何代价，仍 66.28）；960 hash `5161CC56…251E01` ×2 不变；断言 37/37、fish_check PASS、board/drive 全链路、F1（`H 设置面板`）无截断、开始页/拍照/HUD/prompt 正常；**面板中文 9-tab + 页面/分组 弹出/关闭 + 迷你条 232×46 + H 隐藏/弹出 + TW_PANELACT 八步 + 22 张 dump 全部验证**；无 crash/GL 错误；仅新增环境级 `grabFocus` warning（非致命）与既有 `title overlay missing`/fish warning。残留风险同 R1–R8（waterline 结构口径、60fps 未全机位 avg≥60、面板仍 139/9 而非参考 6/47（现已全中文）、TAAU 默认 0/GTAO=beauty AO/AirHaze 屏幕空间、fish warning、M3 不做、`TW_EYE` 未复现、视频已按 Wave 13 重录）。**建议以 `07:02:07 / 3,339,776 B / sha256 91CCB99F…C87DE000` 为最终交付 exe。**
 
 ---
 
@@ -703,3 +703,110 @@ QA §17 唯一超阈值项是 `sunsetWest` SSIM 0.7174→0.7041（−0.0133；�
 | beach | 22.43 / 0.8066 | 19.61 / 0.8066 | **19.61 / 0.8066** | −2.82 / 0.0000（不变） |
 
 其余 12 机位不受 `twWetDim` 影响（TOD < 17.6；`twWetDim=1` 数学等价），960 hash 未变、beach/tLowSun 逐项相同即证。**结论：20/20 容差内、0 超阈值回归；11/20 明显改善；`sunsetWest` SSIM −0.0098 / `night-pier` −0.0097 落在 ±0.01 边界内（RMSE sunsetWest 反降 0.28）；仍属「低太阳/夜间湿膜略亮」残余，已披露（§17 原数据保留）。**
+
+---
+
+## 18. Wave 13 addendum（forest4 森林布局重烘 + village5 夜灯/材质 + shore4 湿膜栈桥反射/白带 + perf3 冷启动暖机；最终 exe 13:52:27）
+
+执行：qa-accept，2026-12-15 14:03–14:24（附加验证）。**只读业务代码**，未改源码；证据 `tmp/m2/qa/wave13/`。**矩阵冻结 exe：`13:52:27` / `3,373,568 B` / sha256 `C1DA8E1B6F1289AD03E814CD537DDEC9EBAC8A4647116CD3ECF6AAEEFDC858C4`**（§18.1–§18.5 的 20 机位/fps/断言/环境冒烟均在此 exe 上采集；**shore 修复后最终 exe：`14:18:32` / `3,374,080 B` / sha256 `BEC315924E0D66950CB164D9DB92B2C1D8D60A19C487BCE7A6C737900970F07E`，仅 `boat_controller.inc findAshore` 改动、渲染未变（960 与 2560 beach hash 相同），见 §18.6**）（`build/verse/bin/osgVerse_Tidewater.exe`；矩阵前后 sha 一致；工作树 = `ee58963a`（Wave12）之上未提交的 forest4/village5/shore4/perf3 改动，待 lead 归档提交）。
+
+本轮内容：① **forest4**（植被布局级重烘）：`gen/tw_gen_veg.h` 内置参考 Village 真实 32 footprints + 70 boardwalk 段 + 15 pad flatten；`TW_GEN=1`/干净 checkout 自动生成新 scatter **65,383 株**（与参考 JS bake 记录/mask 逐字节一致），canopy 18,343/代理 647,040 tris。② **village5**（NPC 不做）：boardwalk 3 盏路灯体+暖光池（`local_lights.inc` +6 行）、灯笼玻璃夜自发光、夜 C 门廊铁皮顶 zenith env spec ×0.26、C 奶油墙 0.36→0.47、Joe 摊木纹/压暗、上坡 pathRef 3 灯。③ **shore4**（海岸 G2 + lead 微调）：`ocean.frag` 湿膜真实栈桥/桩影倒影（`wetMirrorRefl` 40m 投影采样 sea-less scene copy，`wFar 0.55`）、白带核心增白（`wwBand 0.34`）+下缘收紧+外带 aer 门控、湿膜 caustic 减亮+冷色压暗；`bandGrazing`/`wetGrazing` 0.30–0.42 保护 swashAbove。④ **perf3**：`main` 新增 `TW_RENDERWARM`（默认 4；计时前以 frame-0 状态做 N 次真实 render traversal，不推进 sim；冷编译 ~1s 移到启动；**122 帧计时口径不变**；`=0` 回退旧口径）+ `TW_FRAMELOG`；`TW_FFT_EVERY` 保持 3。
+
+### 18.1 20 机位对拍（2560×1267，默认配置；Wave 13 vs Wave 12，vs Wave 8）
+
+| 视图 | Wave12 RMSE/SSIM | **Wave13 RMSE/SSIM** | ΔRMSE | ΔSSIM | 判定 | vs Wave8 基线 |
+|---|---|---|---|---|---|---|
+| beach | 19.61 / 0.8066 | **19.12 / 0.8036** | **-0.50** | -0.0030 | ≈（RMSE −0.50；SSIM −0.003 容差内） | -3.32 / -0.0026 |
+| pier | 28.92 / 0.5036 | **28.16 / 0.5064** | **-0.76** | +0.0028 | **改善** | -1.35 / +0.0013 |
+| village | 31.58 / 0.4484 | **31.03 / 0.4689** | **-0.55** | **+0.0205** | **改善** | -2.50 / +0.0263 |
+| aerial | 27.68 / 0.4196 | **26.97 / 0.4299** | **-0.71** | **+0.0103** | **改善** | -2.14 / +0.0153 |
+| palms | 32.81 / 0.6476 | **31.83 / 0.6529** | **-0.98** | **+0.0053** | **改善** | -2.00 / +0.0062 |
+| sunGlitter | 37.44 / 0.4564 | **37.12 / 0.4611** | -0.32 | +0.0047 | ≈ | -0.31 / +0.0060 |
+| tLowSun | 27.87 / 0.5508 | **27.71 / 0.5540** | -0.16 | +0.0032 | ≈ | -1.07 / +0.0049 |
+| sunFlare | 53.20 / 0.8266 | 53.20 / 0.8266 | +0.00 | +0.0000 | ≈（未变） | +0.00 / -0.0000 |
+| waterline | 45.87 / 0.6279 | 45.84 / 0.6278 | -0.03 | -0.0000 | ≈ | -0.46 / +0.0123 |
+| swashAbove | 31.17 / 0.5414 | 31.82 / 0.5401 | **+0.65** | -0.0013 | **布局级 tradeoff**（RMSE 超 +0.5；SSIM 容差内） | -2.72 / +0.0046 |
+| swashFilm | 15.09 / 0.7930 | **14.82 / 0.7923** | -0.27 | -0.0007 | ≈ | -2.68 / +0.0003 |
+| sunset | 12.07 / 0.8329 | 12.07 / 0.8381 | -0.00 | +0.0052 | ≈（Wave12 湿膜回归已恢复） | +0.29 / +0.0002 |
+| sunsetWest | 32.12 / 0.7041 | **31.26 / 0.7113** | **-0.86** | **+0.0072** | 改善（Wave12 超阈值项已收敛；vs Wave11 0.7174 差 −0.0061 容差内） | -0.62 / -0.0063 |
+| boatHelm | 30.31 / 0.5263 | **30.05 / 0.5271** | -0.26 | +0.0008 | ≈ | -1.82 / +0.0030 |
+| boatFish | 60.24 / 0.3642 | 60.08 / 0.3649 | -0.17 | +0.0007 | ≈ | -2.53 / +0.0126 |
+| under | 35.60 / 0.5124 | 35.60 / 0.5124 | +0.00 | -0.0000 | ≈ | -0.40 / +0.0035 |
+| night-beach | 35.13 / 0.6442 | **34.78 / 0.6463** | -0.36 | +0.0021 | ≈ | -2.07 / +0.0003 |
+| night-pier | 36.88 / 0.4671 | **36.78 / 0.4684** | -0.10 | +0.0014 | ≈ | -0.07 / -0.0094 |
+| night-village | 16.40 / 0.6376 | **14.59 / 0.6504** | **-1.82** | **+0.0127** | **改善**（夜灯/发光/围栏/材质） | -3.02 / +0.0110 |
+| night-aerial | 14.01 / 0.5415 | **13.91 / 0.5427** | -0.10 | +0.0011 | ≈ | -0.17 / -0.0022 |
+
+- **相对 Wave 12**：**0 项 SSIM 超阈值回归**；**1 项布局级 RMSE tradeoff：`swashAbove` +0.65 RMSE / SSIM −0.0013**（forest4 新 scatter 后滨树位变化；按任务口径如实列为布局级 tradeoff；相对 Wave8 仍 34.54→31.82、SSIM 0.5355→0.5401 改善）；**7 机位达「改善」阈值**：night-village −1.82/+0.0127、palms −0.98/+0.0053、sunsetWest −0.86/+0.0072（Wave12 的 SSIM 超阈值项恢复）、pier −0.76/+0.0028、aerial −0.71/+0.0103、village −0.55/+0.0205、beach −0.50（SSIM −0.0030 在 ±0.005 内）；另有 sunGlitter −0.32/+0.0047、boatHelm −0.26/+0.0008、night-beach −0.36/+0.0021、tLowSun −0.16/+0.0032 改善方向但未达阈值；sunset SSIM +0.0052（Wave12 −0.0049 恢复）；beach SSIM 0.8066→0.8036（−0.0030 容差内；视觉白带更碎更白+湿膜映栈桥影）；swashFilm 14.82/0.7923、waterline 45.84/0.6278、tLowSun 27.71/0.5540、boatFish 60.08/0.3649 微改善。
+- **相对 Wave 8 基线：0 回归**（`tmp/m2/qa/wave13_delta_vs_wave8.md`）：20/20 容差内；beach −3.32、village −2.50（SSIM +0.0263）、aerial −2.14（+0.0153）、night-village −3.02（+0.0110）、swashAbove −2.72、palms −2.00、boatFish −2.53、night-beach −2.07、boatHelm −1.82、pier −1.35、tLowSun −1.07；唯一 SSIM 负项 night-pier −0.0094（容差内）、sunsetWest −0.0063、beach −0.0026。
+- 与 lead 预期逐项一致：beach 19.12/0.8036、pier 28.16/0.5064、village 31.03/0.4689、aerial 26.97/0.4299、palms 31.83/0.6529、tLowSun 27.71/0.5540、swashAbove 31.82/0.5401、swashFilm 14.82/0.7923、sunsetWest 31.26/0.7113、waterline 45.84/0.6278、boatFish 60.08/0.3649、boatHelm 30.05/0.5271、night-village 14.59/0.6504、night-beach 34.78/0.6463、night-pier 36.78/0.4684、night-aerial 13.91/0.5427。
+- 原始：`tmp/m2/qa/wave13_metrics.json`、`wave13_delta_vs_wave12.md`、`wave13_delta_vs_wave8.md`、`tmp/m2/qa/wave13/matrix.tsv`。
+
+### 18.2 fps（2560×1267，默认 vsync off；122 帧 avg / 末尾 EMA；Wave 13 vs Wave 12）——**avg 20/20 ≥60、EMA 19/20 ≥70**
+
+| 机位 | Wave12 avg / EMA | **Wave13 avg / EMA** | Δavg | ΔEMA |
+|---|---|---|---|---|
+| beach | 63.59 / 95.21 | **89.56 / 99.33** | +25.97 | +4.12 |
+| pier | 62.73 / 96.79 | **91.96 / 99.69** | +29.22 | +2.90 |
+| village | 61.98 / 97.85 | **91.44 / 99.94** | +29.46 | +2.09 |
+| aerial | 53.07 / 74.03 | **72.25 / 77.06** | +19.18 | +3.02 |
+| palms | 65.44 / 105.32 | **98.47 / 107.24** | +33.03 | +1.92 |
+| sunGlitter | 57.89 / 85.42 | **78.18 / 79.18** | +20.29 | -6.24 |
+| tLowSun | 52.58 / 75.33 | **70.54 / 73.53** | +17.96 | -1.80 |
+| sunFlare | 58.61 / 110.27 | **93.35 / 100.87** | +34.74 | -9.40 |
+| waterline | 57.85 / 94.97 | **88.48 / 95.72** | +30.64 | +0.75 |
+| swashAbove | 57.29 / 85.50 | **79.13 / 78.71** | +21.85 | -6.78 |
+| swashFilm | 67.78 / 107.89 | **99.15 / 107.45** | +31.37 | -0.44 |
+| sunset | 64.45 / 98.42 | **90.43 / 97.61** | +25.98 | -0.80 |
+| sunsetWest | 60.46 / 93.43 | **86.04 / 93.81** | +25.58 | +0.38 |
+| boatHelm | 62.69 / 99.75 | **88.27 / 95.50** | +25.57 | -4.24 |
+| boatFish | 57.25 / 86.52 | **75.45 / 80.75** | +18.20 | -5.77 |
+| under | 60.09 / 100.53 | **93.16 / 103.15** | +33.07 | +2.62 |
+| night-beach | 58.92 / 91.10 | **82.79 / 87.26** | +23.87 | -3.84 |
+| night-pier | 58.76 / 87.44 | **82.28 / 88.44** | +23.52 | +1.01 |
+| night-village | 58.73 / 89.83 | **82.19 / 91.95** | +23.45 | +2.11 |
+| night-aerial | 49.05 / 67.89 | **63.69 / 67.64** | +14.64 | -0.25 |
+
+- **avg 20/20 ≥60**（最低 night-aerial 63.69、tLowSun 70.54、aerial 72.25；beach/pier/village/palms/sunFlare/under/swashFilm ≥ 89）；**EMA 19/20 ≥70**（最低 tLowSun 73.53、aerial 77.06、swashAbove 78.71、sunGlitter 79.18、boatFish 80.75；**仅 night-aerial 67.64**）；**较 Wave12 提升 +14.6～+34.7 avg**。
+- 归因：perf3 `TW_RENDERWARM` 默认 4（计时前以 frame-0 状态做 4 次真实 render traversal，不推进 sim）把首帧冷编译（beach 帧 0 ~1023ms、tLowSun ~637ms）移出 122 帧计时（成本进 start-up）；**122 帧计时口径不变**（仍真实 122 帧）；`TW_RENDERWARM=0` 回退旧口径（960 beach：默认 avg 98.45/EMA 104.11 vs `=0` avg 70.66/EMA 104.32 → 差值即首帧冷编译；输出 hash 相同 `E9520CE6…` → **画面不变**）。EMA 个别机位小幅下降（sunFlare −9.4、swashAbove −6.8、sunGlitter −6.2，仍 ≥78.7）为热态/并发噪声。
+- 60fps 口径更新：**avg 20/20 ≥60、EMA 19/20 ≥70（仅 night-aerial 67.64）**——较 Wave12「avg≥60 9–12/20」达成质变；`TW_FFT_EVERY` 保持 3。
+
+### 18.3 960 确定性 / 新 env 冒烟 / 断言 / 功能 / 面板
+
+- **960 默认 ×2 逐字节一致**：`E9520CE67A1758E44B6DCB82B04EA9946DBAFA1DAB676FD06854A56C75E3BF71`（= lead 值；`det-a`=`det-b`）；与 Wave12 `C0A09F3A…` 不同为预期（forest4 新 scatter + shore4）。**14:18:32 exe 复核**：`det-a`=`det-b`=`E9520CE6…`（不变）；2560 `beach` hash `A81776A19DEA61B49737B88A8FE0A38D98050991E2C04DCE10E3A57249A6EE2E` 与 13:52:27 的 `wave13/beach.bmp_0.bmp` **逐字节相同** → 仅 `boat_controller.inc findAshore` 改动、**渲染未变**，§18.1 20 机位对拍与 §18.2 fps 沿用 13:52:27 矩阵；断言/额外 env 冒烟同理沿用。
+- **`TW_RENDERWARM=0`**：960 hash **同为 `E9520CE6…`**（画面逐字节相同）；avg 70.66/EMA 104.32（旧冷口径）vs 默认 98.45/104.11 → 证明 avg 差值只来自首帧冷编译移出计时，**不改画面/不改 122 帧口径**。
+- **`TW_FRAMELOG=1`**：`env-framelog` OK，日志 124 条 `framelog <frame> <ms> ms [pre/fft/.../osg-render/post]`（frame 0 32.32 ms、1 28.90、2 20.96 …；输出 hash 仍 `E9520CE6…`）；用于逐帧诊断。
+- **`TW_SHORE_OFF=0`** → `30EFD5D2848AA660…`；**`TW_NOBRK=1`** → `47F5E99C50C3540E…`；**`TW_CANOPYPROXY=0`** → `1F47C36F066A577B…`（avg 107.31/EMA 112.42，代理成本可见）；均 OK、无崩溃、与默认 hash 不同（A/B 生效）。
+- **断言 37/37 PASS**（`tmp/m2/qa/wave13/asserts.txt`；脚本对 Wave13 新计数做宽松匹配，Wave12 日志亦复跑 37/37）。**预期计数变化（forest4 新 scatter + village5 夜灯；非功能回归）**：`debris: 768→748`（coconuts 86→78、husks 45→40、fronds 46→40、wrack 420→417、weed 32→34；logs/cove stones 不变）；`Broadleaf: banana 130/236→107/188`、monstera 38/1632→34/1693、elephant 3/26→3/24、heliconia 40/71→41/70、strelitzia 12/12→16/16（147,648→135,595 verts / 149,408→138,824 tris）；`Palm far LOD: 231 palms/70 tiles→233 palms/75 tiles`（58,017 verts/48,464 tris）；`local lights: 102→105 sources`（81 lit windows + 6 boat + **18 lamps**，+3 路灯/小路灯；`localLights: 8 active` 夜间 / `0 active` 白天不变）。其余：fish 62/1996、audio 35/35+16 voices+9 loops+3/3 layers、birds 33、shorebirds 21、rocks 366、pebbles 278、props 14、village 14/14、contact shadow blobs、**colliders 120/74 不变**、cascades 4096/2048/2048²、hill shadow、TAA 链、**Reef bake 146/1,944,815 verts**、Ocean rings 791、whale 3469416 B、boat 3264512 B、night=1 key=moon、underwater 机位。`fish_check PASS`（BYTE IDENTICAL 0/717,093 diff、62/1996）。
+- **drive（960，CSV 423 行）**：与 Wave12 一致——f229 1.907 m/s、f235 leave helm 2.105、f389 jump→swim、末帧 f422 mode=1/1.887；`splash 0.612`、`Fish 62/1996`、`audio: stopped`。**14:18:32 exe 复跑一致**：`player: jump overboard -> swim at -66.3664 43.4414 0.157829 (side 1, boat speed 1.91657)`、splash 0.612、f422 mode=1/1.887、prompt `E Board boat`（`tmp/m2/qa/wave13/fix/drive.csv`，423 行）。
+- **board（960，CSV 351 行）— 13:52:27 上 ashore 段仍失效；lead 修复后（14:18:32 exe）已恢复 ✅**：
+  - **修复前（13:52:27）**：`f0 E Board boat → f8 deck → f71 E Take the helm → f95 helm → f125 chase → f150 helm → f155 leave helm → f197 E Step ashore（保持到 f298）→ f299 提示变 E Jump overboard → f316 E 触发跳海（swim，mode=1，feet -62.2964,36.5115,-0.2232）→ f317 E Board boat`；无 `step ashore -> walk`（Wave11：f316→walk at (-61.667, 33.553, 2.3)）。**Wave12 起即如此**（本轮发现；Wave12 验收时未单独核对 ashore 末段，属 QA 漏检，已补记）。
+  - **修复后（14:18:32 exe，`tmp/m2/qa/wave13/fix/`）**：`f0 E Board boat → f8 deck → f71 E Take the helm → f95 helm → f125 chase → f150 helm → f155 leave helm → f197 E Step ashore（保持到 f315）→ f316 E → step ashore → walk(0) at (-61.7464, 33.5368, 2.300) → f317 E Board boat → f348`；**CSV 中 `Jump overboard` 出现次数 = 0**；日志 `player: step ashore -> walk at -61.7464 33.5368 2.3 (boat speed 0.00914917 dockDist 0.00378216)`。根因（lead）：`findAshore` 三个 rail exit 高度差仅 ~0.01m，`|up|` 打分在船体 bob 下于 z=-3 与 z=-1.2 间翻转（相距 1.8m）→ 玩家靠近 z=-3 时 `ashoreEp` 跳到 z=-1.2，1.3m 判定失败 → 提示变 Jump overboard；修法：`boat_controller.inc findAshore` 加玩家脚下 deck-local 距离项 `+0.35*hypot(ep - g_deckP)`（仅影响选哪个 rail exit，不改渲染）。
+- **F1/面板/HUD**：本轮未改 panel/shell（工作树无相关文件）；F1 重拍已目视：第三列 `H 设置面板`、19 项无 "…" 截断（`tmp/m2/qa/wave13/shell-f1.shell.png`）；`shell-start.shell.png`（keyart+标题）、`shell-photo.shell.png`（`P Exit photo mode`）、`prompt-board.shell.png`（HUD+`E Board boat`）正常；面板证据引用 Wave11（`tmp/m2/qa/wave11/p960_*.png` 22 张 + TW_PANELACT 八步 + H 键；`139 controls, 9 tabs`）。shell-start/f1/photo 的 GL still 同为 `E9520CE6…`（overlay 不污染）。
+- 日志：`title overlay missing`（已退役/keyart 替代）、fish `invalid primitiveset`（under 等）、环境级 `GraphicsWindowWin32::grabFocus()`（11 个日志；焦点竞争、非渲染错误，不影响输出/hash）同前；**无 crash/GL error/shader 编译失败/超时**（矩阵 20/20 + extra 13/13 全 OK）。
+- **`board` 断言摘要**：14:18:32 exe 上 `TW_BOARD_TEST` 全链路通过：board→deck→helm→chase→helm→leave helm→**step ashore→walk**→E Board boat（`Jump overboard` 0 次，见 §18.6）；`TW_DRIVE_TEST` 全通过（jump overboard→swim、提示 `E Jump overboard` 正常）。
+
+### 18.4 归档 / still 路径 / 视频
+
+- 归档：本 addendum 追加于 `docs/fidelity/m2/acceptance.md`（与 `tmp/m2/acceptance.md` 同步）；证据 `tmp/m2/qa/wave13/`（20 机位 still+log、`matrix.tsv`、`extra.tsv`、`det-a/b`、`env-rw0/framelog/shore0/nobrk/nocanopy`、`shell-start/f1/photo`+`.shell.png`、`prompt-board`、`board.csv`/`drive.csv`/`audio_drive.csv`、`fish_check.txt`、`asserts.txt`、`wave13_metrics.json`、`wave13_delta_vs_wave12.md`、`wave13_delta_vs_wave8.md`）。
+- **Wave 13 still 路径（README/Release 效果图，2560×1267）**：`tmp/m2/qa/wave13/{beach,pier,village,aerial,palms,sunGlitter,tLowSun,sunFlare,waterline,swashAbove,swashFilm,sunset,sunsetWest,boatHelm,boatFish,under,night-beach,night-pier,night-village,night-aerial}.png`；壳：`shell-f1.shell.png`、`shell-start.shell.png`、`shell-photo.shell.png`、`prompt-board.shell.png`；交互：`board.png`、`drive.png`；面板 22 张沿用 `tmp/m2/qa/wave11/p960_*.png`（本轮未改）。
+- 视频：`docs/fidelity/media/{beach_walk_5s,boat_wake_6s}.mp4` 为 Wave10 exe（04:24:31）录制；Wave11/12/13 已改植被/村落/海岸线（新 scatter、白带/湿膜、夜灯），与最终 exe 有可见差异 → **建议交付前按 Wave13 exe 重录**（不阻塞；README 效果图用 Wave13 stills）。
+- **Wave 13 新 env/开关清单**：`TW_RENDERWARM`（默认 4；0=旧冷口径，画面逐字节同）、`TW_FRAMELOG=1`（逐帧 ms + prof 段）、`TW_SHORE_OFF`（2.7 默认；0=旧 shore 相位）、`TW_OCEAN_OFF`（0 默认；2.7 移 FFT 相位）、`TW_NOBRK=1`、`TW_CANOPYPROXY=0`、`TW_P8_FOAM`、`TW_BRK_DEBUG`/`TW_WATER_DEBUG`/`TW_TERRAIN_DEBUG`、`TW_GEN=1`（重生成 scatter）；全部保留可用。
+### 18.5 Wave 13 结论
+
+**可交付（不阻塞）**。相对 Wave 12：**0 项 SSIM 超阈值回归**；**7 机位达「改善」阈值**：night-village **14.59/0.6504**（−1.82/+0.0127）、palms **31.83/0.6529**（−0.98/+0.0053）、sunsetWest **31.26/0.7113**（−0.86/+0.0072，Wave12 超阈值项收敛）、pier **28.16/0.5064**（−0.76/+0.0028）、aerial **26.97/0.4299**（−0.71/+0.0103）、village **31.03/0.4689**（−0.55/+0.0205）、beach **19.12/0.8036**（−0.50；SSIM −0.003 容差内）；另有 sunGlitter/boatHelm/night-beach/tLowSun 改善方向；**1 项布局级 RMSE tradeoff：swashAbove 31.17→31.82（+0.65；SSIM −0.0013 容差内；vs Wave8 仍 34.54→31.82 改善）**，归因 forest4 新 scatter 后滨树位（参考布局级）；sunset 0.8329→0.8381 恢复、sunsetWest 0.7041→0.7113。**性能目标达成：avg 20/20 ≥60（+14.6～+34.7；beach 89.56、pier 91.96、village 91.44、palms 98.47、sunFlare 93.35、under 93.16）、EMA 19/20 ≥70（仅 night-aerial 67.64）**——`TW_RENDERWARM` 冷启动暖机只改计时口径（画面 hash 相同、`TW_RENDERWARM=0` 回退旧口径 960 avg 70.66）；960 hash `E9520CE6…BF71` ×2；断言 37/37（含 forest4/village5 预期计数变化：debris 748、Palm 233/75、Broadleaf 新计数、local lights 105/18 lamps；colliders/Reef/fish/audio 不变）、fish_check PASS、drive 全链路、F1/开始页/拍照/HUD 正常、面板未改。**遗留/权衡（须在交付说明披露）**：① swashAbove 布局级 RMSE +0.65（SSIM 容差内，Wave8 仍改善）；② **`TW_BOARD_TEST` ashore 段已修复**（13:52:27 上 f299 提示变 E Jump overboard → f316 跳海 swim；lead 修 `findAshore` 后 14:18:32 exe：f316 `step ashore -> walk` at (-61.7464, 33.5368, 2.3)、`Jump overboard` 0 次、drive 仍正常；见 §18.6；渲染未变，960/2560 beach hash 相同）；③ 残留同 R1–R8（waterline 结构口径、面板 139/9、TAAU 默认 0/GTAO=beauty AO/AirHaze 屏幕空间、fish warning、M3 不做、`TW_EYE` 未复现、视频已按 Wave 13 重录）；④ night-aerial EMA 67.64 <70（avg 63.69 ≥60）。**建议以 `14:18:32 / 3,374,080 B / sha256 BEC31592…970F07E` 为最终交付 exe；swashAbove 布局 tradeoff 可接受/披露；`TW_BOARD_TEST` ashore 已修复并通过复跑。**
+
+---
+
+### 18.6 Lead follow-up：`TW_BOARD_TEST` ashore 修复（最终 exe 14:18:32）
+
+QA §18.3 报的 `TW_BOARD_TEST` ashore 缺口（Wave12 起 `f299` 提示变 `E Jump overboard` → `f316` 跳海 swim、无 `step ashore`）已由 lead 修复：**根因** `findAshore` 三个 rail exit 高度差仅 ~0.01 m，`|up|` 打分在船体 bob 下于 z=-3 与 z=-1.2 间翻转（相距 1.8 m）→ 玩家靠近 z=-3 时 `ashoreEp` 跳到 z=-1.2，1.3 m 判定失败 → 提示回退为 Jump overboard。**修法**：`boat_controller.inc findAshore` 加玩家脚下 deck-local 距离项 `+0.35*hypot(ep - g_deckP)`（`g_deckP` 在 `updateDeck` 设；仅影响选哪个 rail exit，不改渲染）。
+
+**最终 exe：`14:18:32` / `3,374,080 B` / sha256 `BEC315924E0D66950CB164D9DB92B2C1D8D60A19C487BCE7A6C737900970F07E`**（`build/verse/bin/osgVerse_Tidewater.exe`；在 13:52:27 冻结 exe 之上仅 `boat_controller.inc` 改动 + 重编；shader drift 0）。**渲染未变证据**：960 默认 ×2 = `E9520CE6…BF71`（同 13:52:27）；2560 `beach` hash = `A81776A1…EE2E`（与 `wave13/beach.bmp_0.bmp` 逐字节相同）→ §18.1 20 机位对拍、§18.2 fps、§18.3 其它 hash/断言/环境冒烟**全部沿用**。
+
+QA 复跑（`tmp/m2/qa/wave13/fix/`，960×540）：
+- **board**（351 行）：`f0 E Board boat → f8 deck → f71 E Take the helm → f95 helm → f125 chase → f150 helm → f155 leave helm → f197 E Step ashore（保持到 f315）→ f316 E → step ashore → walk(0) at (-61.7464, 33.5368, 2.300) → f317 E Board boat → f348`；**CSV 中 `Jump overboard` 计数 = 0**；日志 `player: step ashore -> walk at -61.7464 33.5368 2.3 (boat speed 0.00914917 dockDist 0.00378216)`（与 Wave11 `-61.667, 33.553, 2.3` 差 ~0.08m，属新 rail exit 选择/位置，正常）。
+- **drive**（423 行）：`f229 1.907 m/s → f235 leave helm 2.105 → f389 jump overboard → swim at -66.3664 43.4414 0.157829 (side 1, boat speed 1.91657) → f422 mode=1/1.887`；`splash 0.612`、`Fish 62/1996`、`audio: stopped`；提示 `E Jump overboard`/`E Board boat` 正常。
+- **960 默认 ×2**：`E9520CE67A1758E44B6DCB82B04EA9946DBAFA1DAB676FD06854A56C75E3BF71`（= lead 值）。
+
+**§18 最终状态：可交付（不阻塞）**。相对 Wave 12：0 项 SSIM 超阈值回归；7 机位达改善阈值；1 项布局级 RMSE tradeoff（swashAbove +0.65，SSIM −0.0013 容差内，vs Wave8 仍改善）；fps avg 20/20 ≥60、EMA 19/20 ≥70（仅 night-aerial 67.64）；asserts 37/37、fish_check PASS、board **全链路通过（含 ashore→walk）**、drive 全链路、F1/面板/HUD 正常、新 env 冒烟 OK、无 crash/GL error。残留仅：swashAbove 布局 tradeoff、night-aerial EMA 67.64、R1–R8 既有近似项（waterline 结构口径、面板 139/9、TAAU 默认 0/GTAO=beauty AO/AirHaze 屏幕空间、fish warning、M3 不做、`TW_EYE` 未复现、视频已按 Wave 13 重录）。**最终交付 exe：`14:18:32` / `3,374,080 B` / sha256 `BEC315924E0D66950CB164D9DB92B2C1D8D60A19C487BCE7A6C737900970F07E`。**

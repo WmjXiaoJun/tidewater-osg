@@ -312,7 +312,8 @@ namespace twProp
         B.cone(hook + osg::Vec3(0, 0, -0.13f * s), 0.02f * s, 0.12f * s, 0.1f * s, 6, iron, 0.0f);
         B.cone(hook + osg::Vec3(0, 0, -0.155f * s), 0.125f * s, 0.125f * s, 0.025f * s, 6, iron, 0.0f);
         const osg::Vec3 g = hook + osg::Vec3(0, 0, -0.355f * s);
-        B.cone(g, 0.085f * s, 0.075f * s, 0.2f * s, 6, twCol::glassWarm, 0.0f, false);
+        // material 3 = lantern glass (wood.frag): night-emissive warm glass as in the reference
+        B.cone(g, 0.085f * s, 0.075f * s, 0.2f * s, 6, twCol::glassWarm, 3.0f, false);
         for (int i = 0; i < 4; ++i)
         {
             const float a = (float)i / 4.0f * 6.2831853f + 0.7853982f;
@@ -338,6 +339,25 @@ namespace twProp
         const osg::Vec3 hook = base + ax * 0.60f + osg::Vec3(0, 0, ay - 0.02f);
         lantern(B, hook, 1.0f);
         return hook + osg::Vec3(0, 0, -0.26f);
+    }
+
+    // Props.js:244 pathLight -- the low boardwalk / path light: 0.12 m timber post with a small
+    // iron cap, a warm glass cylinder and a flared rain cap. Returns the lantern centre
+    // (base + (0, 0, 1.24)); `base` is the reference's ground - 0.25 datum, so the post rises
+    // 0.85 m out of the sand / deck and the glass sits at ground + 0.92..1.07 m.
+    static osg::Vec3 pathLight(PropBuilder& B, const osg::Vec3& base, float seed)
+    {
+        // dark stained timber (the reference's path light post reads ~90,79,68 in the day frame,
+        // i.e. a dark brown post; the pale twCol::timber rendered ~185,174,157)
+        const osg::Vec4 wd = osg::Vec4(0.135f, 0.108f, 0.080f, 1) * (0.90f + 0.20f * seed);
+        B.box(base + osg::Vec3(0, 0, 0.55f), osg::Vec3(0.06f, 0.06f, 0.55f), wd, 0.0f, 1);
+        B.box(base + osg::Vec3(0, 0, 1.12f), osg::Vec3(0.08f, 0.08f, 0.02f), wd, 0.0f, 0);
+        const osg::Vec3 gy = base + osg::Vec3(0, 0, 1.14f);
+        B.cone(gy, 0.07f, 0.07f, 0.03f, 8, iron, 0.0f, true);
+        // material 3 = lantern glass (wood.frag): warm emissive at night, pale glass by day
+        B.cone(gy + osg::Vec3(0, 0, 0.03f), 0.06f, 0.06f, 0.15f, 8, twCol::glassWarm, 3.0f, false);
+        B.cone(gy + osg::Vec3(0, 0, 0.18f), 0.015f, 0.1f, 0.07f, 8, iron, 0.0f, true);
+        return base + osg::Vec3(0, 0, 1.24f);
     }
 
     // Props.js:262 bench.

@@ -217,6 +217,8 @@ static void leaveHelm()
 
 // ashoreTarget (Player.js:519-546): look straight out from each rail exit point, at 0.9/1.4/2.0 m,
 // for ground between a little below and 1.7 m above the rail; best = smallest height difference.
+// Player's current feet in the boat frame (set by updateDeck; used to keep the chosen exit stable).
+static osg::Vec3 g_deckP(0.0f, 0.0f, 0.0f);
 static bool findAshore()
 {
     State& s = g_s;
@@ -251,7 +253,15 @@ static bool findAshore()
                                     << " g=" << g << " w.y=" << w.y() << " up=" << up
                                     << " water=" << water << std::endl;
                 if (up > 1.7f || up < -1.2f || g < water - 0.3f) continue;
-                const float score = std::fabs(up) + reach * 0.2f;
+                // Prefer the rail exit nearest the player: the three z stations differ by only
+                // ~0.01 m in height, so the raw |up| score ties within centimetres and the boat's
+                // bob flips the "best" exit between z=-3 and z=-1.2 (1.8 m apart), which made the
+                // deck prompt alternate between "E Step ashore" and "E Jump overboard" and broke
+                // the scripted step-ashore (board test). s.position is the deck-local feet (set
+                // above before the prompt block); the proximity term dominates those tiny height
+                // differences and keeps the chosen exit stable while walking along the rail.
+                const float prox = std::hypot(ep.x() - g_deckP.x(), ep.z() - g_deckP.z());
+                const float score = std::fabs(up) + reach * 0.2f + prox * 0.35f;
                 if (score < bestScore)
                 {
                     bestScore = score;
@@ -400,6 +410,7 @@ static void updateDeck(float dt, osg::Camera* cam)
 
     // world feet / heading from the deck state
     s.position = twBoat::localFromBoat(p);
+    g_deckP = p;
     s.yaw = twBoat::heading() + (float)M_PI + s.deckYaw;
     s.velocity.set(0.0f, 0.0f, 0.0f);
 

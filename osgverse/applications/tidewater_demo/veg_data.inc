@@ -1,7 +1,9 @@
 // Baked vegetation placement, straight out of the reference project's own scatter pass
-// (tidewater_ref_src/src/world/vegetation/Scatter.js, driven by bake_veg.mjs against the real
-// TerrainData). Every palm, tree, shrub, fern and ground-flora texel here is the record the
-// WebGPU demo would have produced -- nothing on this island is placed by a rule of our own.
+// (reference/src/world/vegetation/Scatter.js, driven the way reference/src/App.js drives it:
+// TerrainData -> Village (flattens the house pads) -> Vegetation, i.e. the hasVillage=true branch
+// with the village's footprints and boardwalk paths). Every palm, tree, shrub, fern and
+// ground-flora texel here is the record the WebGPU demo produces -- nothing on this island is
+// placed by a rule of our own. See tmp/m2/forest4/bake_veg_village.mjs for the bake script.
 //
 // File layout (veg_2048.raw):
 //   0   char[8]  'TWVEG01'
@@ -125,8 +127,10 @@ static bool load(const std::string& path)
 
     // ------------------------------------------------------------------ runtime generation
     // The bake above is a cache of the reference's own scatter pass (Scatter.js). When it is
-    // absent the same placement is computed here: 65 382 plants and the ground-flora mask are
-    // produced from the terrain seed, verified byte-identical to the reference bake.
+    // absent the same placement is computed here: 65 383 plants and the ground-flora mask are
+    // produced from the terrain seed (tw_gen_veg.h carries the village footprints/paths and the
+    // 15 pad-flatten edits, so this is the hasVillage=true branch), verified record-for-record
+    // byte-identical to the reference bake.
     inline bool generate(int seed = 7)
     {
         twGen::TerrainResult terrain = twGen::generateTerrain(seed);

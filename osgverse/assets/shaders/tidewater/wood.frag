@@ -36,6 +36,28 @@ void main()
         return;
     }
 
+    if (vUv.z > 2.5 && vUv.z < 3.5)
+    {
+        // Lantern glass (material 3): the pier / plaza / boardwalk / T-head lanterns and path
+        // lights. The reference draws these with the village glass material (kind = lantern):
+        // pale warm glass by day, and at night the glass itself is the light -- glassEmissive =
+        // (1.0, 0.64, 0.30) * 6 * flicker * nightOn (VillageMaterials.js) with the lantern's warm
+        // local light on top. The port previously shaded them as timber, so the pier arch lantern
+        // at the bottom-left of the night village view was a dark brown lamp with only a weak
+        // local-light response instead of the reference's bright lantern (and the path lights /
+        // pier lamps read as unlit posts).
+        float ndlG = max(dot(N, sunDir), 0.0);
+        float shG = sampleShadow(vWorld, N, ndlG);
+        vec3 dayGlass = vec3(0.90, 0.80, 0.62)
+                      * (twSkyAmbient(N) + sunColor * ndlG * TW_INV_PI * shG);
+        float nightOn = smoothstep(0.15, 0.75, twNight);
+        float flicker = sin(time * 9.0 + 1.3) * sin(time * 5.3 + 0.7) * 0.12 + 0.9;
+        vec3 glow = vec3(1.0, 0.64, 0.30) * 6.0 * flicker;
+        vec3 c = mix(dayGlass, glow, nightOn);
+        fragColor = vec4(twFog(c, vWorld, fogDensity), 1.0);
+        return;
+    }
+
     if (vUv.z < 0.5)
     {
         // Timber. Rings run with the board, so the noise is stretched along u and tight across v.
@@ -45,6 +67,25 @@ void main()
         albedo *= 0.80 + 0.28 * grain;
         albedo *= 0.93 + 0.12 * rings;
         albedo *= 0.95 + 0.10 * fibre;
+
+        if (twStall > 0.5)
+        {
+            // Joe's stall body: the reference's StallKit walls are the weathered Poly-Haven
+            // planks -- heavy grain, sparse dark knots and grey weathering streaks over dark
+            // timber. Mean-preserving (the flat plank() tints in props_scene carry the tone),
+            // so this only adds the board texture the reference has and the port lacked.
+            float gS = twFbm(vec2(vUv.x * 1.7 + 3.1, vUv.y * 30.0), 4);
+            float ringS = 0.5 + 0.5 * sin(vUv.y * 60.0 + gS * 8.0 + vUv.x * 0.9);
+            albedo *= 0.72 + 0.56 * gS;
+            albedo *= 0.86 + 0.28 * ringS;
+            vec2 kc = floor(vUv.xy * 2.8);
+            vec2 kf = fract(vUv.xy * 2.8) - 0.5;
+            vec2 ko = (vec2(twHash(kc + 3.1), twHash(kc + 7.7)) - 0.5) * 0.55;
+            float kd = length((kf - ko) * vec2(1.0, 1.5));
+            float knot = (1.0 - smoothstep(0.03, 0.12, kd)) * step(0.74, twHash(kc + 1.3));
+            albedo *= 1.0 - 0.6 * knot;
+            albedo *= 0.85 + 0.30 * twFbm(vec2(vUv.x * 0.32, vUv.y * 9.0), 2);
+        }
 
         // Deck planks are painted, not modelled: one plane avoids each board shadowing the next at
         // a 27-degree sun. Plank width 25 cm with a 6 mm gap, tone per board from the row index.
@@ -64,6 +105,14 @@ void main()
         // Painted boards: faint brush streaks, no grain.
         float n = twFbm(vec2(vUv.x * 0.9, vUv.y * 9.0), 3);
         albedo *= 0.92 + 0.16 * n;
+        if (twStall > 0.5)
+        {
+            // stall posts / corner battens: the reference's dark nailed planks (weathered_planks),
+            // so grain along the post with the weathering streaks; mean-preserving.
+            float gS = twFbm(vec2(vUv.x * 2.4 + 1.3, vUv.y * 26.0), 3);
+            albedo *= 0.74 + 0.52 * gS;
+            albedo *= 0.90 + 0.20 * twFbm(vec2(vUv.x * 0.4, vUv.y * 8.0), 2);
+        }
     }
     else
     {

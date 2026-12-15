@@ -168,8 +168,17 @@ vec3 vlgShade(VlgSurface s, vec3 N, vec3 V)
     // environment specular: the reference's hookEnvSpecular (mix(horizon*0.6, skyIrradiance*PI, R.y))
     vec3 R = reflect(-V, N);
     vec3 Rr = normalize(mix(R, N, rough * rough));
-    vec3 radiance = mix(horizonColor * 0.6, skyIrradiance * VLG_PI, clamp(Rr.z * 0.5 + 0.5, 0.0, 1.0));
-    vec3 envIrr = twSkyAmbient(N) * VLG_PI;   // hookEnvDiffuse(N) * PI
+    // Night: the port's shared night sky is a stronger blue fill than the reference's, and the
+    // metal roofs mirror it at the zenith. The C porch awning (near-horizontal galvanised sheet,
+    // R almost straight up) read 23,39,64 sRGB against the reference's 5,5,8, while the main roof
+    // (R closer to the horizon, plus rust) already matched. Damp the zenith end of the env
+    // reflection (and the multiscatter env) at night only: daylight is untouched (twNight = 0),
+    // and the tank / galvanised roofs keep their sky reflection down there too. The horizon term
+    // is left alone because the main roofs and the sand's bounce are calibrated on it.
+    float nightK = clamp(twNight, 0.0, 1.0);
+    vec3 zenithRad = skyIrradiance * VLG_PI * mix(1.0, 0.26, nightK);
+    vec3 radiance = mix(horizonColor * 0.6, zenithRad, clamp(Rr.z * 0.5 + 0.5, 0.0, 1.0));
+    vec3 envIrr = twSkyAmbient(N) * VLG_PI * mix(1.0, 0.55, nightK);   // hookEnvDiffuse(N) * PI
 
     // multiscatter specular energy compensation (Fdez-Aguera; as three's computeMultiscattering)
     float nv = clamp(dot(N, V), 0.0, 1.0);
@@ -313,7 +322,11 @@ void vlgWood(out VlgSurface s, vec3 Ng, vec2 uv0, vec4 data)
     // sits in a broad tree shadow the reference does not have there; lift the bright lap-siding
     // paint (~+0.09 sRGB in the C wall patch) while leaving the white trim (pattern 0, already
     // matched at 0.76 vs 0.74) and the gable (pattern 2, matched) alone.
-    paintCol *= 1.0 + 0.36 * bright * mLap;
+    // Wave 13: 0.36 -> 0.47: the C wall patch still sat at 0.759 vs the reference's 0.786 (the
+    // port's front is under a broad tree shadow the reference does not have, veg-scope); +1.47/1.36
+    // is ~+8.8% linear = the remaining -0.027 sRGB. White trim (pattern 0) and the gable (2) are
+    // still untouched; the other cream lap wall (I) is a small back-row house.
+    paintCol *= 1.0 + 0.47 * bright * mLap;
     // Yellow walls: under the blue sky fill their G/B run a little high (G +0.03); pull those two
     // channels back on the warm-yellow hue only so coral/pink/turquoise walls keep their match.
     float yel = smoothstep(0.30, 0.40, aTint.g - aTint.b)

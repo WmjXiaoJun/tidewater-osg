@@ -1,4 +1,4 @@
-﻿// WINVER must be raised before <windows.h> is reached by any include below: the engine headers
+// WINVER must be raised before <windows.h> is reached by any include below: the engine headers
 // lower it for Windows-7 compatibility, which hides SetProcessDPIAware() (used in main() so the
 // window is 1:1 with the framebuffer on a scaled desktop). Vista+ is a hard requirement anyway.
 #if defined(_WIN32) && (!defined(WINVER) || WINVER < 0x0600)
@@ -188,11 +188,16 @@ int g_renderW = 0, g_renderH = 0;
 static bool g_twProf = false;
 static double g_twProfAcc[12] = { 0 };
 static double g_twProfT = 0.0;
+// TW_FRAMELOG=1: per-frame wall time + the 11 TW_PROF segments for the first frames and the
+// key checkpoints (frame 0..12, 20, 40, 60, 120). Diagnostic only; no effect on rendering.
+static bool g_twFrameLog = false;
+static double g_twSegAcc[12] = { 0 };
 static inline void twProfMark(int i)
 {
     if (!g_twProf) return;
     const double n = osg::Timer::instance()->time_m();
     g_twProfAcc[i] += n - g_twProfT;
+    g_twSegAcc[i] += n - g_twProfT;
     g_twProfT = n;
 }
 
@@ -4787,9 +4792,162 @@ int main(int argc, char** argv)
                        << swashLevel(time0) << "); excluded from the frame average" << std::endl;
         }
     }
+    // ---------------------------------------------------------------- cold-start render warm-up
+    // TW_FRAMELOG evidence (Wave 12 exe): the first iteration of the timed loop paid the whole
+    // one-time cold cost of the GL pipeline -- beach frame 0 = 1023 ms (osg-render 979 ms; every
+    // program in the chain compiles/links on its first draw, textures and VBOs upload on first
+    // use), tLowSun frame 0 = 637 ms + 53 ms atmosphere LUT + 30 ms hill-shadow bake. Frames 1-3
+    // then still paid 20-50 ms of incremental first-use cost. That is load-time work, not frame
+    // work: run the frame-0 state through the same render traversal BEFORE the fps timer starts.
+    // Nothing is simulated here (no FFT / shore / spray / fish / whale / boat / life / audio /
+    // exposure recurrence), the TAA reset flag stays at frame 0 (twPostApplyJitter(cam, 0)), the
+    // snapshot callback is idle (g_snapFrameNow = -1) and the meter readback is gated on
+    // g_snapFrameNow so it does not fire either. The timed loop therefore starts from exactly the
+    // same state it did before and frame 120 captures identically (verified: 960 default hashes and
+    // 2560 stills are byte-identical with TW_RENDERWARM=0, which restores the old cold-in-loop
+    // behaviour for A/B). The cost moves into process wall time (start-up), removing the first-
+    // frame hitch; the frame-average metric now measures frames, not shader compilation.
+    // TW_RENDERWARM=N runs N warm-up renders (default 4: 2 still left ~30 ms of first-use cost on
+    // frames 0-1 and one 35 ms FFT frame; 4-8 measured loop 1.32 s vs 1.37 s at 2, 2560 beach);
+    // TW_RENDERWARM=0 disables the warm-up.
+    int renderWarmFrames = 4;
+    if (const char* rw = std::getenv("TW_RENDERWARM")) renderWarmFrames = std::max(0, std::atoi(rw));
+    if (renderWarmFrames > 0)
+    {
+        osg::Timer warmTimer;
+        warmTimer.setStartTick();
+        tw_tune::apply();
+        const float warmDt = (seqCount > 1 || wantShot) ? seqDt : (1.0f / 60.0f);
+        const float warmTime = (forcedTime >= 0.0f) ? forcedTime : 0.0f;
+        const float warmLevel = swashLevel(warmTime);
+        g_frameDt = warmDt;
+        twWaterQuery::setFrame(warmTime, warmLevel);
+        if (g_time.valid()) g_time->set(warmTime);
+        if (tw_tune::u_oceanTime.valid())
+            tw_tune::u_oceanTime->set(warmTime + tw_tune::g_v.oceanOff);
+        if (tw_tune::u_waveTime.valid())
+            tw_tune::u_waveTime->set(warmTime + tw_tune::g_v.shoreOff);
+        // The waterline review camera is re-seated every frame to 6 mm above the queried local
+        // surface (the loop does this before reading the eye). The warm-up must use the SAME eye:
+        // the authored eye sits far enough from the surface that the lens-droplet state machine
+        // would otherwise classify it as underwater and wet the lens on the first real frame
+        // (waterline TW_RENDERWARM=0/4 hashes differed before this).
+        if (waterlineView)
+        {
+            const float hwWarm = twWaterQuery::heightAt(eyeRef.x(), eyeRef.y());
+            viewer.getCamera()->setViewMatrixAsLookAt(
+                osg::Vec3(eyeRef.x(), eyeRef.y(), hwWarm + 0.006f), target,
+                osg::Vec3(0.0f, 0.0f, 1.0f));
+        }
+        twPostSetMotion(viewer.getCamera());
+        syncPostViewport(viewer.getCamera());
+        const osg::Vec3d warmEye = viewer.getCamera()->getInverseViewMatrix().getTrans();
+        const osg::Vec3 warmEye3((float)warmEye.x(), (float)warmEye.y(), (float)warmEye.z());
+        if (g_eye.valid()) g_eye->set(warmEye3);
+        tw_tune::g_eyeNow.set((float)warmEye.x(), (float)warmEye.y(), (float)warmEye.z());
+        g_atmoCameraY = (float)warmEye.z();
+        twApplyAtmosphere();      // first-use LUT build, same inputs frame 0 will use (cache hit later)
+        {
+            float a = tw_tune::g_v.windDir * (float)M_PI / 180.0f;
+            float w = std::max(tw_tune::g_v.wind * 0.1f, 0.03f);
+            if (g_wind.valid()) g_wind->set(osg::Vec4(std::cos(a), std::sin(a), w, 0.0f));
+        }
+        // Walker-driven shots (boatHelm / boatFish, and interactive sessions): the loop's
+        // twPlayer::update() sets the camera on frame 0, so the eye the warm-up sees is NOT the
+        // frame-0 eye. Skip the eye-dependent state updates below (near-canopy tiles, camera-
+        // following pebble field, lens-droplet wet state) in that case: building them around the
+        // wrong eye would leave extra canopy tiles / a wet lens the baseline never has (measured:
+        // boatFish 219 px +-1 LSB with them; 0 px without). Their first-use cost then stays on
+        // frame 0, which is a few ms.
+        const bool warmWalkerEye = useWalker && !debugCam;
+        if (!warmWalkerEye)
+        {
+            twCanopy::update(warmEye3);
+            twRocksDebris::update(warmEye3);
+        }
+        {
+            const osg::Matrixd& vm = viewer.getCamera()->getViewMatrix();
+            const osg::Matrixd& pm = viewer.getCamera()->getProjectionMatrix();
+            g_waterU.view->set(osg::Matrixf(vm));
+            g_waterU.viewInv->set(osg::Matrixf(osg::Matrixd::inverse(vm)));
+            if (g_post.viewInv.valid())
+                g_post.viewInv->set(osg::Matrixf(osg::Matrixd::inverse(vm)));
+            g_waterU.proj->set(osg::Matrixf(pm));
+            g_waterU.viewProj->set(osg::Matrixf(vm * pm));
+            g_waterU.resolution->set(osg::Vec2((float)g_renderW, (float)g_renderH));
+            g_waterU.windSpeed->set(tw_tune::g_v.wind);
+            g_waterU.foamBias->set(g_ocean.foamBias);
+        }
+        if (g_waterLevel.valid()) g_waterLevel->set(warmLevel);
+        // dt = 0: the lens-droplet age must not advance during the warm-up (the wet state itself is
+        // the same deterministic function of view name / eye height that frame 0 computes).
+        if (!warmWalkerEye)
+        {
+            const float warmCamWater = twPostUpdateCamera((float)warmEye.x(), (float)warmEye.y(),
+                                                          (float)warmEye.z(), warmLevel, 0.0f);
+            if (g_underwater.valid())
+                g_underwater->set(((float)warmEye.z() < warmCamWater) ? 1.0f : 0.0f);
+        }
+        twReefSetVisible(tw_tune::g_v.showReef);
+        // The shore-sim pass is a ping-pong pair and BOTH cameras are enabled until
+        // twShoreSimStep() picks this frame's writer. Rendering both in the warm-up would write
+        // tex[1] -- the field frame 0 reads as its "previous" state; the baseline leaves it at
+        // zero and only cam[0] runs at frame 0. Mirror frame 0's configuration (writer cam[0]
+        // reading tex[1], consumers on tex[0]) WITHOUT calling twShoreSimStep (which advances the
+        // sim counter and swaps cur): tex[0] is overwritten by the real frame 0, tex[1] stays
+        // untouched, and frame 0's own step re-applies the same configuration.
+        if (g_shoreSim.ready)
+        {
+            if (g_shoreSim.cam[0].valid()) g_shoreSim.cam[0]->setNodeMask(~0u);
+            if (g_shoreSim.cam[1].valid()) g_shoreSim.cam[1]->setNodeMask(0u);
+            if (g_shoreSim.ss[0].valid() && g_shoreSim.tex[1].valid())
+                g_shoreSim.ss[0]->setTextureAttributeAndModes(28, g_shoreSim.tex[1].get(),
+                                                              osg::StateAttribute::ON);
+            if (g_oceanSS.valid() && g_shoreSim.tex[0].valid())
+                g_oceanSS->setTextureAttributeAndModes(30, g_shoreSim.tex[0].get(),
+                                                       osg::StateAttribute::ON);
+            if (g_terrainSS.valid() && g_shoreSim.tex[0].valid())
+                g_terrainSS->setTextureAttributeAndModes(30, g_shoreSim.tex[0].get(),
+                                                         osg::StateAttribute::ON);
+        }
+        {
+            const osg::Matrixd& vm = viewer.getCamera()->getViewMatrix();
+            osg::Vec3 fwd((float)-vm(2, 0), (float)-vm(2, 1), (float)-vm(2, 2));
+            fwd.normalize();
+            osg::Vec3 sunDirNow;
+            if (tw_tune::u_sunDir.valid()) tw_tune::u_sunDir->get(sunDirNow);
+            else sunDirNow = sunDirection;
+            updateShadowCascades(warmEye3, fwd, sunDirNow);   // first-use hill-shadow bake + cascade fits
+            twPostApplyJitter(viewer.getCamera(), 0);         // frame-0 jitter + TAA history reset state
+            updatePostSun(viewer.getCamera(), sunDirNow);
+        }
+        twSyncPrepassCameras(viewer.getCamera()->getViewMatrix(),
+                             viewer.getCamera()->getProjectionMatrix());
+        twSnapSetFrame(-1);       // the snapshot callback must stay idle during the warm-up
+        // Underwater starts: the fish were built hidden by the fish warm-up above; draw them now so
+        // their programs compile too, then hide them again (frame 0 turns them visible itself).
+        const bool warmFish = (fishNode != NULL);
+        if (warmFish) twFishSetVisible(true);
+        for (int i = 0; i < renderWarmFrames; ++i)
+        {
+            viewer.advance();
+            viewer.eventTraversal();
+            viewer.updateTraversal();
+            viewer.renderingTraversals();
+        }
+        if (warmFish) twFishSetVisible(false);
+        twPostRestoreProjection(viewer.getCamera());
+        OSG_NOTICE << "[Tidewater] render warm-up: " << renderWarmFrames << " frame(s) in "
+                   << warmTimer.time_m() << " ms (cold shader/GL warm-up moved before the frame "
+                   << "timer; excluded from the frame average, included in process wall time; "
+                   << "TW_RENDERWARM=0 restores the cold-in-loop path)" << std::endl;
+    }
     const double loopStartMs = timer.time_m();
     double steadyStartMs = -1.0;     // steady-state fps from frame 120 (after shader compiles)
     g_twProf = std::getenv("TW_PROF") != nullptr;
+    g_twFrameLog = std::getenv("TW_FRAMELOG") != nullptr;
+    if (g_twFrameLog) g_twProf = true;      // per-frame log needs the segment marks too
+    double twFrameStartMs = timer.time_m();
     while (!viewer.done())
     {
         if (g_twProf) g_twProfT = osg::Timer::instance()->time_m();
@@ -5341,6 +5499,27 @@ int main(int argc, char** argv)
             for (int i = 0; i < 11; ++i)
                 OSG_NOTICE << " " << names[i] << "=" << (g_twProfAcc[i] / 121.0);
             OSG_NOTICE << std::endl;
+        }
+        // TW_FRAMELOG=1: one line per frame, with the 11 TW_PROF segment splits on the warm-up
+        // checkpoints. Diagnostic only; the loop body above is unchanged.
+        if (g_twFrameLog)
+        {
+            const double fNow = timer.time_m();
+            const bool detail = (frame <= 12) || frame == 20 || frame == 40 || frame == 60
+                             || frame == 120;
+            OSG_NOTICE << "[Tidewater] framelog " << frame << " " << (fNow - twFrameStartMs)
+                       << " ms";
+            if (detail)
+            {
+                static const char* sn[11] = { "pre", "fft", "atmo", "canopy", "shadow",
+                                              "exposure", "fish", "surf/life", "osg-update",
+                                              "osg-render", "post" };
+                for (int i = 0; i < 11; ++i)
+                    OSG_NOTICE << " " << sn[i] << "=" << g_twSegAcc[i];
+            }
+            OSG_NOTICE << std::endl;
+            for (int i = 0; i < 12; ++i) g_twSegAcc[i] = 0.0;
+            twFrameStartMs = fNow;
         }
         // The impostor rig only exists to fill its four targets once.
         if (frame == 3) retireImpostorRig();

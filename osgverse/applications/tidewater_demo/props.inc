@@ -366,6 +366,14 @@ namespace twBoardwalk
     struct Sample { float x, y, z; float yaw; float g; };
     static std::vector<Sample> g_s;
     static float g_deckAtStart = 0.0f;
+    // Boardwalk path lights (Boardwalk.js:164-178): every `every` samples starting at 0.4*every,
+    // alternating sides, placed `width/2 + 0.2` m off the centreline on the ground. The reference
+    // main walk uses lightEvery 70 -> samples 28, 98, 168; the side paths pass 1e9 (none). The
+    // positions are exposed so local_lights.inc can put the matching warm sources on them.
+    struct PathLight { float x, y, z; };
+    static std::vector<PathLight> g_lights;
+    static void compute();
+    static const std::vector<PathLight>& pathLights() { compute(); return g_lights; }
 
     static const float WIDTH = 1.8f;   // Village.js:100 opts.width
     static const float LIFT = 0.26f;   // Boardwalk.js:16 opts.lift
@@ -555,6 +563,33 @@ namespace twBoardwalk
                 if (top - g < 0.05f) continue;
                 B.cylinder(osg::Vec3(px, py, g - 0.25f), 0.075f, top - g + 0.25f, 6,
                            osg::Vec4(0.185f, 0.145f, 0.100f, 1), 0.0f);
+            }
+        }
+        // Low path lights: the reference's main boardwalk (Village.js:98, lightEvery 70) gets one
+        // every 14 m from 5.6 m, alternating sides. The first one is the lantern on the right edge
+        // of the walk in the village view (and the warm pool on the sand at night); the port had
+        // the boardwalk and its lights table but no fixtures here at all.
+        // Reference sample indices are 28 / 98 / 168 from the reference's step foot (ref z ~ -65.2);
+        // this boardwalk starts at ref z = -66.2, so the same world positions along the shared
+        // curve are ~1 m earlier: samples 24 / 94 / 164. (Checked in the frame: sample 28 put the
+        // lantern at 1045,871 vs the reference's 999,898; sample 20 at 945,962; 24 lands on 999,898
+        // to within ~8 px, and the warm pool around it matches.)
+        {
+            const float halfO = half + 0.2f;
+            const size_t n = g_s.size();
+            static const float kEvery = 70.0f;
+            int side = 1;
+            for (size_t i = 24; i + 10 < n; i += (size_t)kEvery)
+            {
+                const Sample& s = g_s[i];
+                const osg::Vec3 r(std::cos(s.yaw), -std::sin(s.yaw), 0.0f);
+                const float px = s.x + r.x() * (float)side * halfO;
+                const float py = s.y + r.y() * (float)side * halfO;
+                const float g = islandHeight(px, py);
+                const osg::Vec3 c = twProp::pathLight(B, osg::Vec3(px, py, g - 0.25f),
+                                                      0.35f + 0.17f * (float)i);
+                g_lights.push_back({ c.x(), c.y(), c.z() });
+                side = -side;
             }
         }
         osg::Geometry* geom = B.mesh.finish();
