@@ -1,17 +1,17 @@
-# Build osgVerse_Tidewater and sync runtime shaders.
+﻿# Build osgVerse_Game_TideWater and sync runtime shaders.
 # Works in two layouts (auto-detected by tools/_layout.ps1):
 #   overlay  (this repo: osgverse/ engine snapshot + port, build/verse)
-#   upstream (osgVerse worktree / gitee PR branch: applications/tidewater_demo, build/)
+#   upstream (osgVerse worktree / gitee PR branch: applications/game_tidewater, build/)
 # Serializes builds with a directory lock under tmp/ so parallel agents do not race MSBuild.
 #
 #   pwsh -ExecutionPolicy Bypass -File tools/build.ps1
-#   pwsh -ExecutionPolicy Bypass -File tools/build.ps1 -Target osgVerse_Tidewater -SyncOnly
+#   pwsh -ExecutionPolicy Bypass -File tools/build.ps1 -Target osgVerse_Game_TideWater -SyncOnly
 param(
-    [string] $Target = 'osgVerse_Tidewater',
+    [string] $Target = 'osgVerse_Game_TideWater',
     [switch] $SyncOnly,
     [switch] $Quiet
 )
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # native cmake warnings on stderr must not abort; exit codes are checked below
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 . (Join-Path $PSScriptRoot '_layout.ps1')
@@ -38,7 +38,7 @@ while ($true) {
             }
         } elseif (Test-Path $lock) {
             $age = ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds
-            $busy = Get-Process msbuild,cl,link,osgVerse_Tidewater -ErrorAction SilentlyContinue
+            $busy = Get-Process msbuild,cl,link,osgVerse_Game_TideWater -ErrorAction SilentlyContinue
             if ($age -gt 240 -and -not $busy) { $stale = $true }
         }
         if ($stale) {
@@ -88,3 +88,4 @@ try {
 } finally {
     Remove-Item $lock -Recurse -Force -ErrorAction SilentlyContinue
 }
+

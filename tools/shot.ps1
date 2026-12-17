@@ -1,4 +1,4 @@
-# Capture one still with the current build.
+﻿# Capture one still with the current build.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/shot.ps1 -Out tmp/shots/test -Res 960x540 -View beach
 #   ... -Eye "-15,-58,3,-15,81.55,-8.19" -Tod 16.2 -T0 0.26
 # Output: <Out>.bmp (port output), <Out>.png (if conversion succeeds), <Out>.log
@@ -28,16 +28,23 @@ if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 $exeDir = Split-Path -Parent $lay.Exe
 $osgBin = if ($lay.OsgDir) { Join-Path $lay.OsgDir 'bin' } else { '' }
 $env:PATH = "$exeDir;$osgBin;" + $env:PATH
-$plug = if ($lay.OsgDir) { Join-Path $lay.OsgDir 'bin\osgPlugins-3.6.5' } else { '' }
-if ($plug -and (Test-Path $plug)) { $env:OSG_LIBRARY_PATH = $plug } else { Remove-Item Env:OSG_LIBRARY_PATH -ErrorAction SilentlyContinue }
-$env:TW_ASSET_DIR = Join-Path $lay.App 'assets'
-if (-not (Test-Path $lay.Exe)) { Write-Output "EXE NOT FOUND: $($lay.Exe) -- build first (tools/build.ps1)"; exit 3 }
-$env:TW_RES = $Res
-$env:TW_ADAPT = '2'
-if ($NoT0) { Remove-Item 'Env:TW_T0' -ErrorAction SilentlyContinue } else { $env:TW_T0 = $T0 }
-foreach ($n in 'TW_DBGVIEW', 'TW_EYE', 'TW_SHOT', 'TW_TOD', 'TW_SEQ', 'TW_SEQ_DT', 'TW_BLOOM', 'TW_WATER_DEBUG') {
-    Remove-Item "Env:$n" -ErrorAction SilentlyContinue
+$plug = ''
+if ($lay.OsgDir) {
+    $pdir = Join-Path $lay.OsgDir 'bin'
+    $cand = Get-ChildItem $pdir -Directory -Filter 'osgPlugins-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    if ($cand) { $plug = $cand.FullName }
 }
+if ($plug -and (Test-Path $plug)) { $env:OSG_LIBRARY_PATH = $plug } else { Remove-Item Env:OSG_LIBRARY_PATH -ErrorAction SilentlyContinue }
+# osgVerse plugins built beside the exe (e.g. osgdb_verse_mesh) live in <exe_dir>/osgPlugins-*; append
+# that directory so the app finds them without installing into the OSG SDK.
+$plugExe = Get-ChildItem $exeDir -Directory -Filter 'osgPlugins-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+if ($plugExe) { if ($env:OSG_LIBRARY_PATH) { $env:OSG_LIBRARY_PATH = $env:OSG_LIBRARY_PATH + ';' + $plugExe.FullName } else { $env:OSG_LIBRARY_PATH = $plugExe.FullName } }
+# Local overlay/full worktree keeps the runtime assets under <app>/assets; an upstream
+# worktree leaves TW_ASSET_DIR unset so the exe auto-downloads into <exe_dir>/../tidewater.
+# --shot builds every target at TW_RES (the upstream reorg dropped this assignment; the 2560x1267
+# reference captures and the 960 hash need it).
+$env:TW_RES = $Res
+if (-not $env:TW_ASSET_DIR -and (Test-Path (Join-Path $lay.App 'assets\audio'))) { $env:TW_ASSET_DIR = Join-Path $lay.App 'assets' }
 if ($View) { $env:TW_DBGVIEW = $View }
 if ($Eye) { $env:TW_EYE = $Eye }
 if ($Shot) { $env:TW_SHOT = $Shot }
@@ -76,7 +83,7 @@ while ($true) {
             }
         } elseif (Test-Path $lock) {
             $age = ((Get-Date) - (Get-Item $lock).LastWriteTime).TotalSeconds
-            $busy = Get-Process msbuild,cl,link,osgVerse_Tidewater -ErrorAction SilentlyContinue
+            $busy = Get-Process msbuild,cl,link,osgVerse_Game_TideWater -ErrorAction SilentlyContinue
             if ($age -gt 240 -and -not $busy) { $stale = $true }
         }
         if ($stale) {

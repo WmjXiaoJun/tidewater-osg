@@ -1,7 +1,9 @@
-# Package the Tidewater port (replica part only) into dist/tidewater-osg for the public GitHub repo.
+﻿# Package the Tidewater port (replica part only) into dist/tidewater-osg for the public GitHub repo.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/opensource/package.ps1
-# Copies: app sources (no assets/binaries), shaders, tools, docs (reports + media/screenshots + videos),
-# README/LICENSE/NOTICE/plan. Excludes: reference/, assets/, build/, tmp/, refshots/, engine, binaries.
+# Since upstream merged PR #36 and reorganized the demo as applications/game_tidewater, the GitHub
+# repo mirrors that layout (an overlay to drop onto an osgVerse master worktree).
+# Copies: applications/game_tidewater, assets/shaders/tidewater, tools, docs/fidelity, READMEs/NOTICE/plan,
+# run_tidewater.ps1. Excludes: reference/, runtime assets/, build/, tmp/, refshots/, engine, binaries.
 param([string]$Out = 'dist/tidewater-osg')
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
@@ -18,25 +20,27 @@ function Copy-Tree([string]$src, [string]$dst, [scriptblock]$filter) {
         Copy-Item $_.FullName $to -Force
     }
 }
-foreach ($f in 'README.md','README.en.md','LICENSE','NOTICE.md','TIDEWATER_FIDELITY_PLAN.md') {
+foreach ($f in 'README.md','README.en.md','LICENSE','NOTICE.md','RUN.md','TIDEWATER_FIDELITY_PLAN.md','run_tidewater.ps1') {
     if (Test-Path $f) { Copy-Item $f (Join-Path $Out $f) -Force }
 }
-Copy-Tree 'osgverse/applications/tidewater_demo' 'osgverse/applications/tidewater_demo' {
+Copy-Tree 'osgverse/applications/game_tidewater' 'applications/game_tidewater' {
     param($f, $rel)
     if ($rel -match '^assets[\\/]') { return ($rel -match '^assets[\\/](MANIFEST\.md|\.gitignore|clouds[\\/]README\.md)$') }
-    if ($f.Extension -in '.obj','.exe','.pdb','.ilk','.lib','.dll','.exp','.bmp','.log') { return $false }
+    if ($f.Extension -in '.obj','.exe','.pdb','.ilk','.lib','.dll','.exp','.bmp','.log','.bin') { return $false }
+    if ($rel -match '\.(obj|exe|pdb)$') { return $false }
     return $true
 }
-Copy-Tree 'osgverse/assets/shaders/tidewater' 'osgverse/assets/shaders/tidewater' $null
+Copy-Tree 'osgverse/assets/shaders/tidewater' 'assets/shaders/tidewater' $null
 Copy-Tree 'tools' 'tools' { param($f, $rel) if ($rel -match '^(tmp|__pycache__)[\\/]') { return $false }; return $true }
 Copy-Tree 'docs/fidelity' 'docs/fidelity' $null
-if (Test-Path 'run_tidewater.ps1') { Copy-Item 'run_tidewater.ps1' (Join-Path $Out 'run_tidewater.ps1') -Force }
 $ignore = @(
     'build/','tmp/','gen_cache/','OpenSceneGraph/','reference/','dist/',
-    'osgverse/applications/tidewater_demo/assets/',
-    '*.bmp','*.log','*.obj','*.exe','*.pdb','*.ilk','*.lib','*.dll'
+    'applications/game_tidewater/assets/audio/','applications/game_tidewater/assets/props/',
+    'applications/game_tidewater/assets/village/','applications/game_tidewater/assets/terrain/',
+    'applications/game_tidewater/assets/ui/','applications/game_tidewater/assets/whale/',
+    'applications/game_tidewater/assets/clouds/*.raw','applications/game_tidewater/assets/tidewater/',
+    '*.bmp','*.log','*.exe','*.pdb','*.ilk','*.lib','*.dll'
 )
 Set-Content (Join-Path $Out '.gitignore') -Value $ignore -Encoding UTF8
 $files = Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum
 Write-Output ("PACKAGED {0}: {1} files, {2} MB" -f $Out, $files.Count, [math]::Round($files.Sum/1MB,1))
-
