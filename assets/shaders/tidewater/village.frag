@@ -333,7 +333,10 @@ void vlgWood(out VlgSurface s, vec3 Ng, vec2 uv0, vec4 data)
     // paint: the dark left hut (saturated yellow) and the teal right row keep their calibrated
     // values, and twNight=0 leaves daylight untouched (a global vertical-face ambient lift was
     // tried in tmp/m2/night5 and lost 0.05 RMSE: it over-brightened the left hut +2.3.
-    paintCol *= 1.0 + 0.95 * bright * mLap * clamp(twNight, 0.0, 1.0);
+    // Wave 16: the C house far wall (10,12,14 vs 13,17,22) and its eave band (8,9,12 vs 10,11,15)
+    // still sat low with 0.95; the tall mid-row cream lap house (19,20,23 vs 34,31,31) wants more
+    // too. Raise the same low-chroma bright-lap night lift; daylight (twNight=0) is untouched.
+    paintCol *= 1.0 + 2.2 * bright * mLap * clamp(twNight, 0.0, 1.0);
     // Yellow walls: under the blue sky fill their G/B run a little high (G +0.03); pull those two
     // channels back on the warm-yellow hue only so coral/pink/turquoise walls keep their match.
     float yel = smoothstep(0.30, 0.40, aTint.g - aTint.b)

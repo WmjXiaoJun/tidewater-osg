@@ -57,6 +57,14 @@ static float g_canopyNoHill = 0.0f;
 static float g_impAoFloor = 0.26f, g_impAmbFloor = 0.45f;
 static float g_impSkyK = 0.55f, g_impBounceK = 1.0f;
 static float g_shadowDisable = 0.0f;   // TW_CSHD: 0..1, canopies ignore the cascade shadow
+// Wave 16 (forest7): high-sun closed-canopy shade + low-sun grazing fill A/B knobs.
+// canopyHiSun = (shade strength, sunDir.z ramp start/end, world-noise mix); gated to high sun
+// and off at night. canopyWarmFill = (ambient gain, band start/end, additive albedo gain).
+// Tuned same-exe with the carpet gate above (TW_CHSUN="0.55,0.62,0.68,0.8"): aerial SSIM
+// 0.4415 -> 0.4443 at the same RMSE 25.74, palms 30.36 -> 30.49 (still < 30.75). 0 disables.
+static float g_hiSunShade = 0.55f, g_hiSunZ0 = 0.62f, g_hiSunZ1 = 0.68f, g_hiSunNoise = 0.8f;
+static float g_warmAmb = 0.0f, g_warmZ0 = 0.09f, g_warmZ1 = 0.13f, g_warmAdd = 0.0f;
+static float g_warmGamma = 0.0f;
 
 static bool loadVariants(const std::string& path)
 {
@@ -214,6 +222,11 @@ static osg::StateSet* nearState()
     ss->addUniform(new osg::Uniform("canopyLowSun", osg::Vec4(g_lowSunGain, g_lowSunZ0,
                                                                g_lowSunZ1, 0.0f)));
     ss->addUniform(new osg::Uniform("canopyNoHill", g_canopyNoHill));
+    ss->addUniform(new osg::Uniform("canopyHiSun", osg::Vec4(g_hiSunShade, g_hiSunZ0, g_hiSunZ1,
+                                                             g_hiSunNoise)));
+    ss->addUniform(new osg::Uniform("canopyWarmFill", osg::Vec4(g_warmAmb, g_warmZ0, g_warmZ1,
+                                                                g_warmAdd)));
+    ss->addUniform(new osg::Uniform("canopyWarmGamma", g_warmGamma));
     ss->addUniform(new osg::Uniform("shadowDisable", g_shadowDisable));
     if (twVeg::g_leafAtlas.valid())
         ss->setTextureAttributeAndModes(TU_LEAF_CLUSTER, twVeg::g_leafAtlas.get(),
@@ -246,6 +259,11 @@ static osg::StateSet* impState()
     ss->addUniform(new osg::Uniform("canopyLowSun", osg::Vec4(g_lowSunGain, g_lowSunZ0,
                                                                g_lowSunZ1, 0.0f)));
     ss->addUniform(new osg::Uniform("canopyNoHill", g_canopyNoHill));
+    ss->addUniform(new osg::Uniform("canopyHiSun", osg::Vec4(g_hiSunShade, g_hiSunZ0, g_hiSunZ1,
+                                                             g_hiSunNoise)));
+    ss->addUniform(new osg::Uniform("canopyWarmFill", osg::Vec4(g_warmAmb, g_warmZ0, g_warmZ1,
+                                                                g_warmAdd)));
+    ss->addUniform(new osg::Uniform("canopyWarmGamma", g_warmGamma));
     ss->addUniform(new osg::Uniform("canopyImpA", osg::Vec4(g_impAoFloor, g_impAmbFloor,
                                                              g_impSkyK, g_impBounceK)));
     // P18 tested shadowDisable=1 here (the reference's impostor quads never enter a shadow pass,
@@ -636,6 +654,12 @@ static osg::Node* build(const std::string& assetDir)
                         &g_impBounceK);
         if (const char* e = std::getenv("TW_CSHD"))
             g_shadowDisable = (float)std::atof(e);
+        if (const char* e = std::getenv("TW_CHSUN"))
+            std::sscanf(e, "%f,%f,%f,%f", &g_hiSunShade, &g_hiSunZ0, &g_hiSunZ1, &g_hiSunNoise);
+        if (const char* e = std::getenv("TW_CWARM"))
+            std::sscanf(e, "%f,%f,%f,%f", &g_warmAmb, &g_warmZ0, &g_warmZ1, &g_warmAdd);
+        if (const char* e = std::getenv("TW_CWGAM"))
+            g_warmGamma = (float)std::atof(e);
     }
     if (!loadVariants(assetDir + "vegetation/canopy_near.bin")) return NULL;
     const int w = (int)g_variants.size() * g_octN * g_framePx, h = g_octN * g_framePx;

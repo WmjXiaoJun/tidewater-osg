@@ -1,4 +1,4 @@
-﻿# Capture one still with the current build.
+# Capture one still with the current build.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/shot.ps1 -Out tmp/shots/test -Res 960x540 -View beach
 #   ... -Eye "-15,-58,3,-15,81.55,-8.19" -Tod 16.2 -T0 0.26
 # Output: <Out>.bmp (port output), <Out>.png (if conversion succeeds), <Out>.log
@@ -119,17 +119,34 @@ $logText = $stdout.Result + "`n" + $stderr.Result
 [IO.File]::WriteAllText($log, $logText)
 if ($p.ExitCode -ne 0) { Write-Output "EXIT $($p.ExitCode) (see $log)"; exit $p.ExitCode }
 $produced = "${bmp}_0.bmp"
+# Wave 16 (ux7): TW_PANELSHOT_EXIT=1 makes the app write the panel PNGs and return 0 before the
+# --shot BMP is produced. That is a completed panel-evidence run, not a failed/missing capture;
+# the old code reported NO OUTPUT (exit 2) even though every panel PNG was on disk. Accept it
+# only when the env var is set and the log shows the completed dump. Every other shot keeps the
+# exact old BMP/PNG path and exit codes (NO OUTPUT=2, EXIT=n, TIMEOUT=124).
+$panelExitOk = $false
 if (-not (Test-Path $produced)) {
-    if (Test-Path $bmp) { Copy-Item $bmp $produced -Force } else { Write-Output "NO OUTPUT (see $log)"; exit 2 }
+    $pe = $env:TW_PANELSHOT_EXIT
+    $panelExitOk = ($pe -and $pe -ne '0' -and ($logText -match 'panel dumped:'))
+    if (-not $panelExitOk) {
+        if (Test-Path $bmp) { Copy-Item $bmp $produced -Force } else { Write-Output "NO OUTPUT (see $log)"; exit 2 }
+    }
 }
-if (Test-Path $bmp) { Move-Item $bmp "$outPath.raw.bmp" -Force -ErrorAction SilentlyContinue }
-if (-not $NoPng) {
-    $conv = if (Test-Path (Join-Path $PSScriptRoot 'bmp2png.cjs')) { Join-Path $PSScriptRoot 'bmp2png.cjs' } else { Join-Path $root 'bmp2png.cjs' }
-    & node $conv $produced "$outPath.png" 2>&1 | Out-Null
+if (-not $panelExitOk) {
+    if (Test-Path $bmp) { Move-Item $bmp "$outPath.raw.bmp" -Force -ErrorAction SilentlyContinue }
+    if (-not $NoPng) {
+        $conv = if (Test-Path (Join-Path $PSScriptRoot 'bmp2png.cjs')) { Join-Path $PSScriptRoot 'bmp2png.cjs' } else { Join-Path $root 'bmp2png.cjs' }
+        & node $conv $produced "$outPath.png" 2>&1 | Out-Null
+    }
 }
 } finally {
     Remove-Item $lock -Recurse -Force -ErrorAction SilentlyContinue
 }
-Write-Output "OK $Out  ($Res)  log=$log"
-$interesting = Select-String -Path $log -Pattern 'missing|whale model|scanned props|groups,|individuals|audio: .*started|fish generated|final fps|steady fps|TW_DBGVIEW|fixed dt|shot:' -ErrorAction SilentlyContinue | Select-Object -Last 8
+if ($panelExitOk) {
+    Write-Output "OK $Out  ($Res)  panel evidence only (TW_PANELSHOT_EXIT; no bmp expected)  log=$log"
+    $interesting = Select-String -Path $log -Pattern 'settings panel:|panel dumped:|final fps' -ErrorAction SilentlyContinue | Select-Object -Last 4
+} else {
+    Write-Output "OK $Out  ($Res)  log=$log"
+    $interesting = Select-String -Path $log -Pattern 'missing|whale model|scanned props|groups,|individuals|audio: .*started|fish generated|final fps|steady fps|TW_DBGVIEW|fixed dt|shot:' -ErrorAction SilentlyContinue | Select-Object -Last 8
+}
 if ($interesting) { $interesting | ForEach-Object { Write-Output ("  " + $_.Line) } }

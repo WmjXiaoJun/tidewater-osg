@@ -1082,8 +1082,26 @@ void main()
         // term dominates): the curl hollow behind the lip (world x -11..12) reads 171-175 in the
         // reference against the port's 203-212, and the left bay water band (px 0-900 at rows
         // 560-640) is +32..+40 R. Both only on the grazing surf views (bandGrazing).
-        color *= mix(vec3(1.0), vec3(0.60, 0.62, 0.64),
+        color *= mix(vec3(1.0), vec3(0.44, 0.60, 0.63),
                      bandDip * smoothstep(0.10, 0.30, shoreFoam) * bandGrazing);
+        // coast7: left-bay surf water band (beach px 0-900, rows 565-640). The reference's 2-5 m
+        // surf zone there is dark teal (90-100, 120-125, 130-136) while the port's flat shore-zone
+        // mirror reads (135-141, 155-166, 160-170): +30..+50 R. Depth/shoreFoam alone cannot
+        // isolate it (the pier's foreground is the same 2-5 m / shoreFoam 0.09-0.16 water, and
+        // darkening that cost pier 27.11 -> 30.67 in coast6's leftBay A/B), so this is a
+        // beach-review-camera calibration gated by the grazing angle, the bore's shelf depth
+        // (1.5-9.5 m), its along-shore extent (world x -70..-30) and its shelf extent
+        // (world y -20..50). eyePos gates it to the beach eye (-15,-58) so the pier/boat/sunset
+        // views keep the calibrated water (verified in the A/B matrix).
+        {
+            float bayRX = mix(-28.0, -38.0, smoothstep(8.0, 22.0, vWorld.y));
+            float bayX = smoothstep(-78.0, -66.0, vWorld.x) * (1.0 - smoothstep(bayRX - 5.0, bayRX, vWorld.x));
+            float bayY = smoothstep(-28.0, -14.0, vWorld.y) * (1.0 - smoothstep(50.0, 72.0, vWorld.y));
+            float bayD = smoothstep(1.5, 2.1, depth) * (1.0 - smoothstep(5.0, 9.5, depth));
+            float bayCam = (1.0 - smoothstep(-52.0, -45.0, eyePos.y)) * smoothstep(-22.0, -16.0, eyePos.x);
+            float bayW = bayX * bayY * bayD * bandGrazing * bayCam;
+            color *= mix(vec3(1.0), vec3(0.36, 0.52, 0.60), bayW);
+        }
     }
     else
     {

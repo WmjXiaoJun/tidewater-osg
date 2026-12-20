@@ -140,7 +140,8 @@ namespace twStall
         for (int s = -1; s <= 1; s += 2)
             boardsX(s * 1.30f, 0.015f, -0.775f, 0.775f, 0.04f, 1.06f, 8, 0.90f, (float)s, 0.50f,
                     s > 0 ? 6.0f : 0.0f);
-        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 8, 0.72f, 1.0f, 0.50f, 0.0f);
+        // Wave 16: mat 8 = the counter front; wood.frag shadows it under the overhang at night only.
+        boardsY(0.815f, 0.015f, -hw, hw, 0.04f, 1.02f, 8, 0.72f, 1.0f, 0.50f, 8.0f);
         for (int s = -1; s <= 1; s += 2)
             B.box(osg::Vec3(s * 1.24f, 0.84f, 0.53f), osg::Vec3(0.04f, 0.015f, 0.49f),
                   plank(0.78f * 0.42f), 1.0f);

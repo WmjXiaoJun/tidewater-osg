@@ -18,6 +18,9 @@ uniform float shadowDisable;
 uniform vec3 canopyTint;       // Wave 15: crown albedo trim (was hard-coded 1.14/0.94/1.14)
 uniform vec4 canopyLowSun;     // x = additive low-sun gain, yz = sunDir.z ramp
 uniform float canopyNoHill;    // 0..1: drop the terrain heightfield shadow from this crown
+uniform vec4 canopyHiSun;      // Wave 16: x high-sun crown shade, yz sunDir.z ramp, w noise mix
+uniform vec4 canopyWarmFill;   // Wave 16: x low-sun ambient gain, yz sunDir.z band, w additive gain
+uniform float canopyWarmGamma; // Wave 16: low-sun shadow-lift gamma (0 = off)
 
 out vec4 fragColor;
 
@@ -145,6 +148,19 @@ void main()
     // Wave 14 (forest5): same warm shift as the far crowns in canopy_imp.frag (keeps the LOD
     // hand-over matched); see the note there.
     albedo *= crownTint;
+    // Wave 16 (forest7): same high-sun closed-canopy shade as canopy_imp.frag (keeps the near/far
+    // hand-over matched). High sun only, off at night.
+    {
+        float hiK = smoothstep(canopyHiSun.y, canopyHiSun.z, sunDir.z)
+                  * clamp(1.0 - twNight, 0.0, 1.0);
+        if (hiK > 0.0)
+        {
+            float hiNoise = twNoise(vWorld.xy * 0.085 + vec2(11.3, 5.7));
+            float hiPatch = mix(1.0, 0.35 + 1.3 * hiNoise, canopyHiSun.w);
+            float hiDeep = 1.0 - smoothstep(0.62, 1.0, aoIn);
+            albedo *= 1.0 - hiK * canopyHiSun.x * hiPatch * (0.62 + 0.38 * hiDeep);
+        }
+    }
 
     // ---- lighting
     vec3 geoN = normalize(vNormal);
@@ -174,9 +190,16 @@ void main()
     // SSIM). 1.0 at TOD 15.0-16.2, up to 1 + gain at the 7.9 deg tLowSun camera.
     float lowK = 1.0 - smoothstep(canopyLowSun.y, canopyLowSun.z, sunDir.z);
     vec3 sunLow = vec3(1.0) + lowK * canopyLowSun.x * vec3(1.03, 0.97, 1.03);
+    // Wave 16 (forest7): warm grazing-sun fill (see canopy_imp.frag); same band + night gating.
+    float lowWarmK = smoothstep(canopyWarmFill.y, canopyWarmFill.z, sunDir.z)
+                   * (1.0 - smoothstep(0.25, 0.42, sunDir.z))
+                   * clamp(1.0 - twNight, 0.0, 1.0);
+    ambient *= 1.0 + lowWarmK * canopyWarmFill.x * vec3(1.06, 0.98, 0.90);
     vec3 color = albedo * (ambient * mix(0.88, 1.0, sh)
                            + sunColor * ndl * TW_INV_PI * sh * sunLow
                            + twGroundBounce(N) * ao);
+    // additive warm fill: sharp ndl weighting (only the sun-facing leaves light up)
+    color += albedo * vec3(1.05, 0.96, 0.88) * (lowWarmK * canopyWarmFill.w * ndl * ndl);
     // local lights: Lambert only (the reference's LOCAL_LIGHTS_CHEAP for heavy-overdraw foliage)
     color += twLocalDiffuse(vWorld, N, albedo) * ao;
     // light that entered a leaf somewhere else and left here
@@ -191,6 +214,8 @@ void main()
         color += tint * (back * fwd * 0.5 * (aoIn * 0.6 + 0.4)) * sunL * sunLow;
     }
 
+    // Wave 16 (forest7): low-sun shadow lift (see canopy_imp.frag); same band + night gating.
+    color = pow(max(color, vec3(0.0)), vec3(1.0 - lowWarmK * canopyWarmGamma));
     color = twFog(color, vWorld, fogDensity);
     fragColor = vec4(color, 1.0);
 }

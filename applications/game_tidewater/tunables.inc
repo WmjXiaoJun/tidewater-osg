@@ -150,6 +150,20 @@ struct Values
     float cloudAmbientGain = 1.00f;   // TW_CAMB
     float cloudPhaseX      = 3000.0f; // TW_CPH x (forward lobe)
     float cloudPhaseY      = 2000.0f; // TW_CPH y (back lobe)
+    // Wave 16 (night7): night-only weather-field phase offset in metres (TW_NCPH=x,y), faded in
+    // from twNight 0.15 to 0.60 so day/sunset keep cloudPhaseX/Y bit-for-bit. The reference's
+    // 21 h sky puts the bright cumulus street well left of the port's; day cloud placement is
+    // already calibrated, so the offset is gated by twNight (see tmp/m2/night7.md).
+    float nightCloudShiftX = 0.0f;    // TW_NCPH x (metres of weather field)
+    float nightCloudShiftY = 0.0f;    // TW_NCPH y
+    // Wave 16 (night7): camera-relative cloud sampling tilt (degrees) for the night sky. Positive
+    // yaw moves the cloud image right on screen, positive pitch moves it down (TW_NCSHIFT=yaw,pitch);
+    // fades in over twNight 0.15..0.60 in twApplyAtmosphere so day/sunset never sample the tilt.
+    float nightCloudYawDeg   = -5.0f; // TW_NCSHIFT x (Wave16 night7: best of the -3..-8 deg sweep)
+    float nightCloudPitchDeg = -1.0f; // TW_NCSHIFT y
+    // Wave 16 (night7): night-only low-elevation horizon glow in sky.frag (0 = off). The night
+    // sky darkens below ~2 deg elevation while the reference stays at the horizon-sky colour.
+    float nightHorizonGlow   = 0.0f;  // TW_NHGLOW (0..1), faded in over twNight 0.15..0.60
     // ---- 相机 Camera
     float fov         = 62.0f;    // deg
     bool  freeCam     = false;
@@ -345,6 +359,25 @@ struct Values
 static Values g_v;
 static Values g_defaults;   // captured after construction, for Reset
 
+// ---- Wave 16 (ux7): the one range table for every number the feel/display page exposes ----------
+// Used twice: the settings file clamps each value into [lo, hi] (a 999 or -4 in a hand-edited ini
+// can never reach the renderer), and the TW_* env overrides go through the same clamp so
+// TW_FOV=500 / TW_MOUSESENS=99 cannot blow up the projection or the look speed either. Every
+// default is inside its range, so an ordinary run is numerically unchanged.
+struct FeelRange { const char* key; float* dst; float lo, hi; const char* env; const char* env2; };
+static const FeelRange g_feelRanges[] = {
+    { "feel.mouse_sensitivity", &g_v.mouseSens, 0.4f, 2.5f, "TW_MOUSESENS", 0 },
+    { "feel.fov", &g_v.fov, 60.0f, 90.0f, "TW_FOV", 0 },
+    { "feel.camera_spring", &g_v.eyeSpring, 2.0f, 10.0f, "TW_EYESPRING", 0 },
+    { "boat.throttle", &g_v.boatThrottle, 0.5f, 1.2f, "TW_BOATTHROTTLE", 0 },
+    { "boat.steer", &g_v.boatSteer, 0.5f, 1.5f, "TW_BOATSTEER", 0 },
+    { "boat.chase_follow", &g_v.chaseFollow, 2.0f, 12.0f, "TW_CHASEFOLLOW", 0 },
+    { "quality.render_scale", &g_v.renderScale, 0.5f, 1.0f, "TW_RENDERSCALE", 0 },
+    { "quality.veg_detail", &g_v.vegLod, 60.0f, 400.0f, "TW_LOD", 0 },
+    { "quality.motion_blur", &g_v.motionBlur, 0.0f, 1.0f, "TW_MOTIONBLUR", "TW_MB" },
+    { "audio.master_volume", &g_v.masterVolume, 0.0f, 1.0f, "TW_MASTER", 0 },
+};
+
 // ---------------------------------------------------------------------------- settings persistence (Wave 15, ux6)
 // tidewater_settings.ini lives next to the exe (override with TW_SETTINGS=<path>). Only interactive
 // runs read or write it: --shot and --bake-assets skip both, so every reference still and hash stays
@@ -488,6 +521,38 @@ static bool twIniInt(const std::string& v, int& out)
 
 static float twClampF(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+// ---- Wave 16 (ux7): display.resolution validation -------------------------------------------
+// The 5 windowed presets are defined again below (the panel chips use the same table). A file
+// value is accepted only when it is one of those presets or a 16:9 custom size inside 320..desktop
+// (a window saved after -Res 1440x810 is still fine). Everything else -- notably QA's corrupt
+// 999x999 -- is rejected as invalid, so the built-in/default window is used instead of resizing
+// the app to 999x999. The window creation in main() still clamps to the desktop.
+static const int kResPresets[5][2] = {
+    { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2400, 1350 }, { 2560, 1440 }
+};
+static const int kResCount = 5;
+
+static void twDeskSize(int& w, int& h)
+{
+#ifdef _WIN32
+    w = (int)::GetSystemMetrics(SM_CXSCREEN);
+    h = (int)::GetSystemMetrics(SM_CYSCREEN);
+    if (w < 320 || h < 200) { w = 2560; h = 1440; }
+#else
+    w = 2560; h = 1440;
+#endif
+}
+
+static bool twValidWinRes(int w, int h)
+{
+    for (int i = 0; i < kResCount; ++i)
+        if (w == kResPresets[i][0] && h == kResPresets[i][1]) return true;
+    int dw = 0, dh = 0;
+    twDeskSize(dw, dh);
+    if (w < 320 || h < 200 || w > dw || h > dh) return false;
+    return std::abs(w * 9 - h * 16) <= 16;      // 16:9 within rounding (custom TW_RES windows)
+}
+
 // One key=value from the file (full = "section.key"). Counts: applied, invalid, skipped-by-env.
 static void settingsApplyKey(const std::string& full, const std::string& val,
                              int& applied, int& invalid, int& envSkipped)
@@ -495,13 +560,18 @@ static void settingsApplyKey(const std::string& full, const std::string& val,
     if (full == "display.resolution")
     {
         int w = 0, h = 0;
-        if (std::sscanf(val.c_str(), "%dx%d", &w, &h) == 2 && w >= 640 && w <= 8192
-            && h >= 360 && h <= 4320)
+        if (std::sscanf(val.c_str(), "%dx%d", &w, &h) == 2 && twValidWinRes(w, h))
         {
             if (twEnvPresent("TW_RES")) ++envSkipped;
             else { g_iniWinW = w; g_iniWinH = h; ++applied; }
         }
-        else ++invalid;
+        else
+        {
+            OSG_NOTICE << "[Tidewater] settings: invalid resolution '" << val
+                       << "' ignored (use a panel preset, or a 16:9 size within 320..desktop)"
+                       << std::endl;
+            ++invalid;
+        }
         return;
     }
     if (full == "display.fullscreen")
@@ -521,26 +591,23 @@ static void settingsApplyKey(const std::string& full, const std::string& val,
         return;
     }
 
-    struct FK { const char* key; float* dst; float lo, hi; const char* env; const char* env2; };
-    static const FK fks[] = {
-        { "feel.mouse_sensitivity", &g_v.mouseSens, 0.4f, 2.5f, "TW_MOUSESENS", 0 },
-        { "feel.fov", &g_v.fov, 60.0f, 90.0f, "TW_FOV", 0 },
-        { "feel.camera_spring", &g_v.eyeSpring, 2.0f, 10.0f, "TW_EYESPRING", 0 },
-        { "boat.throttle", &g_v.boatThrottle, 0.5f, 1.2f, "TW_BOATTHROTTLE", 0 },
-        { "boat.steer", &g_v.boatSteer, 0.5f, 1.5f, "TW_BOATSTEER", 0 },
-        { "boat.chase_follow", &g_v.chaseFollow, 2.0f, 12.0f, "TW_CHASEFOLLOW", 0 },
-        { "quality.render_scale", &g_v.renderScale, 0.5f, 1.0f, "TW_RENDERSCALE", 0 },
-        { "quality.veg_detail", &g_v.vegLod, 60.0f, 400.0f, "TW_LOD", 0 },
-        { "quality.motion_blur", &g_v.motionBlur, 0.0f, 1.0f, "TW_MOTIONBLUR", "TW_MB" },
-        { "audio.master_volume", &g_v.masterVolume, 0.0f, 1.0f, "TW_MASTER", 0 },
-    };
-    for (size_t i = 0; i < sizeof(fks) / sizeof(fks[0]); ++i)
-        if (full == fks[i].key)
+    for (size_t i = 0; i < sizeof(g_feelRanges) / sizeof(g_feelRanges[0]); ++i)
+        if (full == g_feelRanges[i].key)
         {
             float f = 0.0f;
             if (!twIniFloat(val, f)) { ++invalid; return; }
-            if (twEnvPresent(fks[i].env, fks[i].env2)) ++envSkipped;
-            else { *fks[i].dst = twClampF(f, fks[i].lo, fks[i].hi); ++applied; }
+            if (twEnvPresent(g_feelRanges[i].env, g_feelRanges[i].env2)) ++envSkipped;
+            else
+            {
+                const float c = twClampF(f, g_feelRanges[i].lo, g_feelRanges[i].hi);
+                if (c != f)
+                    OSG_NOTICE << "[Tidewater] settings: " << g_feelRanges[i].key << "=" << f
+                               << " clamped to " << c << " (allowed "
+                               << g_feelRanges[i].lo << ".." << g_feelRanges[i].hi << ")"
+                               << std::endl;
+                *g_feelRanges[i].dst = c;
+                ++applied;
+            }
             return;
         }
 
@@ -989,7 +1056,26 @@ static void readEnv()
     for (size_t i = 0; i < sizeof(floats) / sizeof(floats[0]); ++i)
         if (const char* e = std::getenv(floats[i].name)) *floats[i].dst = (float)std::atof(e);
 
+    // Wave 16 (ux7): env overrides share the panel ranges with the settings file. TW_FOV=500 or
+    // TW_MOUSESENS=99 now clamp to 90 / 2.5 (and say so) instead of reaching the projection / look
+    // code. In-range values -- every default and every documented A/B -- are left bit-for-bit.
+    for (size_t i = 0; i < sizeof(g_feelRanges) / sizeof(g_feelRanges[0]); ++i)
+    {
+        float& v = *g_feelRanges[i].dst;
+        const float c = twClampF(v, g_feelRanges[i].lo, g_feelRanges[i].hi);
+        if (c != v)
+        {
+            OSG_NOTICE << "[Tidewater] " << g_feelRanges[i].env << "=" << v << " clamped to " << c
+                       << " (allowed " << g_feelRanges[i].lo << ".." << g_feelRanges[i].hi << ")"
+                       << std::endl;
+            v = c;
+        }
+    }
+
     if (const char* e = std::getenv("TW_CPH")) std::sscanf(e, "%f,%f", &g_v.cloudPhaseX, &g_v.cloudPhaseY);
+    if (const char* e = std::getenv("TW_NCPH")) std::sscanf(e, "%f,%f", &g_v.nightCloudShiftX, &g_v.nightCloudShiftY);
+    if (const char* e = std::getenv("TW_NCSHIFT")) std::sscanf(e, "%f,%f", &g_v.nightCloudYawDeg, &g_v.nightCloudPitchDeg);
+    if (const char* e = std::getenv("TW_NHGLOW")) g_v.nightHorizonGlow = (float)std::atof(e);
     if (const char* e = std::getenv("TW_SHADOWS"))   g_v.shadows = (std::atoi(e) != 0);
     if (const char* e = std::getenv("TW_SBIAS"))     g_v.shadowRefBias = (float)std::atof(e);
     if (const char* e = std::getenv("TW_CLOUDSH"))   g_v.cloudInShadow = (float)std::atof(e);
@@ -1204,13 +1290,10 @@ static const char* infoClock()
 }
 
 // ---- Wave 14 (ux5): 显示 / 操作手感 helpers --------------------------------------------------
-// Resolution presets the panel offers (all 16:9). twWindow::setResolution() takes the client size;
-// fullscreen is the desktop (2560x1440 here) and the internal output is fixed at the desktop size in
+// Resolution presets the panel offers (all 16:9; the table itself is at the top, next to the
+// settings validation that shares it). twWindow::setResolution() takes the client size; fullscreen
+// is the desktop (2560x1440 here) and the internal output is fixed at the desktop size in
 // interactive mode, so only the present size changes (perf4's window.inc).
-static const int kResPresets[5][2] = {
-    { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2400, 1350 }, { 2560, 1440 }
-};
-static const int kResCount = 5;
 static int g_resSel = -1;
 
 static const char* infoWindow()

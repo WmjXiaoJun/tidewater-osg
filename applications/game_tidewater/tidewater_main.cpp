@@ -385,6 +385,11 @@ static osg::ref_ptr<osg::Uniform> g_flashPos;
 static osg::ref_ptr<osg::Uniform> g_flashDir;
 static osg::ref_ptr<osg::Uniform> g_flashCol;
 static osg::ref_ptr<osg::Uniform> g_flashCone;
+// Wave 16 (night7): night-only camera-relative cloud sampling tilt, vec2(tan(yaw), tan(pitch)),
+// already faded by twNight. Read by sky.vert/sky.frag (see tmp/m2/night7.md).
+static osg::ref_ptr<osg::Uniform> g_nightCloudShift;
+// Wave 16 (night7): night-only low-elevation horizon glow factor (0 = off), read by sky.frag.
+static osg::ref_ptr<osg::Uniform> g_nightHorizonGlow;
 // M1: the cloud LOD. x = tan(fovY/2), yz = internal render size in pixels. SkyProClouds.js:651-652
 // derives pixelConeAngle = 2*tanY/viewport.y and stepConeAngle = 2*tanY/viewport.w from the live
 // viewport; the old shader hard-coded 0.0010 (a 1080p guess), so the cloud LOD was wrong at every
@@ -971,6 +976,35 @@ static void twApplyAtmosphere()
     if (g_moonDir.valid()) g_moonDir->set(moon);
     if (g_starGain.valid()) g_starGain->set(std::max(0.0f, tw_tune::g_v.starGain));
     if (g_moonGain.valid()) g_moonGain->set(std::max(0.0f, tw_tune::g_v.moonGain));
+    // Wave 16 (night7): the 21 h reference cloud field sits ~200 px left of the port's while the
+    // day field is calibrated to beach/pier. Shift the weather-field phase by a night-only offset
+    // (metres, TW_NCPH), faded in over twNight 0.15..0.60 so sunset/day are exactly the old phase.
+    // It goes through the existing cloudPhase uniform, so the sky march, cloud shadow, cloud
+    // transmittance and the sea reflection all sample the same shifted weather field.
+    if (tw_tune::u_cloudPhase.valid())
+    {
+        const float shiftK = smoothstepf(0.15f, 0.60f, night);
+        tw_tune::u_cloudPhase->set(
+            osg::Vec2(tw_tune::g_v.cloudPhaseX + tw_tune::g_v.nightCloudShiftX * shiftK,
+                      tw_tune::g_v.cloudPhaseY + tw_tune::g_v.nightCloudShiftY * shiftK));
+    }
+    // Wave 16 (night7): the night cloud layer in the reference sits slightly higher and further
+    // left in every night view (night-village, night-beach, night-pier all measure the same
+    // screen-space offset, while the day cloud placement is calibrated). Tilt the cloud sampling
+    // ray about the camera axes on the sky dome only (sky.vert builds the tilted world direction
+    // from osg_ModelViewMatrix; sky.frag uses it for twCloudMarch only, so stars, moon, gradient,
+    // clouds shadows and ocean reflections keep their calibrated placement). Faded over
+    // twNight 0.15..0.60 so sunset/day are exactly unchanged.
+    if (g_nightCloudShift.valid())
+    {
+        const float shiftK = smoothstepf(0.15f, 0.60f, night);
+        const float d2r = 0.0174532925f;
+        g_nightCloudShift->set(osg::Vec2(std::tan(tw_tune::g_v.nightCloudYawDeg * d2r) * shiftK,
+                                         std::tan(tw_tune::g_v.nightCloudPitchDeg * d2r) * shiftK));
+    }
+    // Wave 16 (night7): night-only low-elevation horizon glow (sky.frag, TW_NHGLOW).
+    if (g_nightHorizonGlow.valid())
+        g_nightHorizonGlow->set(tw_tune::g_v.nightHorizonGlow * smoothstepf(0.15f, 0.60f, night));
     // M1 Environment SH9 (clear-sky half; atmosphere.inc integrates the same sky-view LUT the dome
     // draws). twSkyAmbient() adds the cloud deck's share and evaluates the polynomial; see the
     // calibration comment in shaderlib.inc for the reference Environment SH9 readbacks.
@@ -1052,6 +1086,44 @@ static float g_carpetBright = 0.9f;
 static float g_carpetRock = 1.25f;
 static osg::Vec3 g_carpetWarm(1.18f, 0.86f, 1.20f);
 
+// Wave 16 (forest7): sun-elevation gating for the canopy carpet. The vertex colour is static, so
+// a global 0.8 darkened the low-sun hillside too (forest6: tLowSun +0.10). Store each vertex's
+// forest-paint weight (how much of its colour came from the canopy/jungle mix) and re-apply a
+// multiplier only when the sun is high in daylight: high sun -> the forest floor under the closed
+// canopy is in deep shade; low sun / sunset / night -> the un-gated carpet (the lit hillside). The gate is
+// evaluated per frame from the live sunDir uniform (so the panel's TOD slider follows) and the
+// colour array is rewritten only when the factor changes.
+static osg::ref_ptr<osg::Vec4Array> g_carpetColors;
+static std::vector<osg::Vec4> g_carpetBase;
+static std::vector<float> g_carpetWeight;
+// Tuned same-exe (2560x1267): gate 0.30 + B-protect 0.5 + canopy shade 0.55 -> aerial 26.40/0.4412
+// -> 25.74/0.4443, palms 30.78/0.6557 -> 30.49/0.6567; village/swashAbove/tLowSun/sunset/night
+// keep the old carpet (the ramp is 0.62..0.68 sunDir.z, only the 15.0 h aerial and 9.5 h palms
+// cameras reach it). TW_CHSC="strength,z0,z1,bProtect" A/B; 0 disables.
+static float g_carpetGate = 0.3f, g_carpetGateZ0 = 0.62f, g_carpetGateZ1 = 0.68f;
+static float g_carpetBProtect = 0.5f;   // 0..1: keep that fraction of the gate off the blue channel
+static float g_carpetGateApplied = -29.0f;
+static void twCarpetSunGate(float sunZ)
+{
+    if (!g_carpetColors.valid() || g_carpetBase.empty()) return;
+    float night = 0.0f;
+    if (g_night.valid()) g_night->get(night);
+    night = std::min(1.0f, std::max(0.0f, night));
+    float hs = smoothstepf(g_carpetGateZ0, g_carpetGateZ1, sunZ) * (1.0f - night);
+    float k = 1.0f - g_carpetGate * hs;
+    if (std::fabs(k - g_carpetGateApplied) < 0.003f) return;
+    g_carpetGateApplied = k;
+    osg::Vec4* dst = &g_carpetColors->front();
+    for (size_t i = 0; i < g_carpetBase.size(); ++i)
+    {
+        const osg::Vec4& b = g_carpetBase[i];
+        float f = 1.0f - (1.0f - k) * g_carpetWeight[i];
+        float fb = 1.0f - (1.0f - k) * g_carpetWeight[i] * (1.0f - g_carpetBProtect);
+        dst[i].set(b.r() * f, b.g() * f, b.b() * fb, b.a());
+    }
+    g_carpetColors->dirty();
+}
+
 // Every material map (sand, grass, bark, frond) is synthesised here on the CPU rather than
 // loaded, so the demo has no asset dependency beyond its shaders.
 static osg::Node* createTerrain()
@@ -1084,7 +1156,14 @@ static osg::Node* createTerrain()
             std::sscanf(e, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
             g_carpetBright = v[0]; g_carpetWarm = osg::Vec3(v[1], v[2], v[3]); g_carpetRock = v[4];
         }
+        if (const char* e = std::getenv("TW_CHSC"))
+            std::sscanf(e, "%f,%f,%f,%f", &g_carpetGate, &g_carpetGateZ0, &g_carpetGateZ1,
+                        &g_carpetBProtect);
     }
+    g_carpetBase.assign((size_t)nx * nx, osg::Vec4(0.0f, 0.0f, 0.0f, 0.0f));
+    g_carpetWeight.assign((size_t)nx * nx, 0.0f);
+    g_carpetColors = colors;
+    g_carpetGateApplied = -29.0f;
     vertices->reserve((size_t)nx * nx);
     normals->reserve((size_t)nx * nx);
     colors->reserve((size_t)nx * nx);
@@ -1174,6 +1253,7 @@ static osg::Node* createTerrain()
             c = mix3(c, wetSand, smoothstepf(0.40f, 0.06f, h) * 0.80f);
             c = mix3(c, wetSand * 1.05f, mPath * 0.55f);
             c = mix3(c, c * 0.62f, mGully * 0.45f);
+            float carpetWeight = 0.0f;
 
             // Below the waterline the terrain is the seabed. P18: the reference's own bed sand
             // (Terrain.js:393-394): coral sand S(0.84,0.78,0.64) at the swash darkening to
@@ -1248,6 +1328,8 @@ static osg::Node* createTerrain()
                     // closed forest.
                     if (rockForest > 0.0f)
                         c = mix3(c, rock, std::min(1.0f, rockForest * g_carpetRock));
+                    carpetWeight = std::min(1.0f, forestW * 0.85f
+                                                 + smoothstepf(0.55f, 0.90f, forestW) * 0.85f);
                 }
 
                 const float dune = twVegData::flora(0, x, y);
@@ -1305,6 +1387,11 @@ static osg::Node* createTerrain()
             normals->push_back(n);
             colors->push_back(osg::Vec4(c, coverAlpha));
             masks->push_back(osg::Vec4(mSand, mPath, mRock, mRub));
+            {
+                const size_t vi = (size_t)j * nx + i;
+                g_carpetBase[vi] = osg::Vec4(c, coverAlpha);
+                g_carpetWeight[vi] = carpetWeight;
+            }
         }
     }
 
@@ -1324,6 +1411,7 @@ static osg::Node* createTerrain()
     osg::ref_ptr<osg::Geometry> geom = new osg::Geometry;
     geom->setUseDisplayList(false);
     geom->setUseVertexBufferObjects(true);
+    colors->setDataVariance(osg::Object::DYNAMIC);
     geom->setVertexArray(vertices.get());
     geom->setNormalArray(normals.get(), osg::Array::BIND_PER_VERTEX);
     geom->setColorArray(colors.get(), osg::Array::BIND_PER_VERTEX);
@@ -1839,6 +1927,8 @@ static osg::Node* createSky()
         osg::StateSet* ss = geode->getOrCreateStateSet();
         ss->setAttributeAndModes(program, osg::StateAttribute::ON);
         applyCommonUniforms(ss);
+        if (g_nightCloudShift.valid()) ss->addUniform(g_nightCloudShift.get());
+        if (g_nightHorizonGlow.valid()) ss->addUniform(g_nightHorizonGlow.get());
         // Draw the backdrop last and let it pass only where nothing else has: depth test on,
         // depth write off. Drawing it first (negative render bin) let it repaint the foreground
         // because its depth-test-off mode affected the following bins.
@@ -3768,6 +3858,10 @@ int main(int argc, char** argv)
     g_underwater->setDataVariance(osg::Object::DYNAMIC);
     g_night = new osg::Uniform("twNight", 0.0f);
     g_night->setDataVariance(osg::Object::DYNAMIC);
+    g_nightCloudShift = new osg::Uniform("twNightCloudShift", osg::Vec2(0.0f, 0.0f));
+    g_nightCloudShift->setDataVariance(osg::Object::DYNAMIC);
+    g_nightHorizonGlow = new osg::Uniform("twNightHorizonGlow", 0.0f);
+    g_nightHorizonGlow->setDataVariance(osg::Object::DYNAMIC);
     g_wetDim = new osg::Uniform("twWetDim", 1.0f);
     g_wetDim->setDataVariance(osg::Object::DYNAMIC);
     // M2 N1: night sky / moon / stars and the local light array (created before any material is
@@ -4600,6 +4694,13 @@ int main(int argc, char** argv)
     osgViewer::Viewer viewer;
     viewer.setThreadingModel(osgViewer::Viewer::SingleThreaded);
     viewer.setSceneData(root.get());
+    // Wave 16 (ux7): OSG's ViewerBase defaults _keyEventSetsDone to KEY_Escape, so the Esc KEYUP
+    // sets _done in Viewer::eventTraversal and ends the main loop. Esc is a game key here -- it
+    // closes help / photo / the settings panel and then releases the mouse (shell.inc, player.inc)
+    // -- so the default made the first Esc quit the whole app; the "keys stop working after Esc"
+    // report was simply the loop having exited (final fps 0, ~16 frames). Turn the OSG shortcut off;
+    // closing the window still exits through QUIT_APPLICATION / _quitEventSetsDone.
+    viewer.setKeyEventSetsDone(0);
 
     // A decorated window is what produced the black band: Windows sizes the client area from the
     // requested rectangle minus the frame, but OSG keeps reporting the *requested* size, so the
@@ -5334,6 +5435,7 @@ int main(int argc, char** argv)
             osg::Vec3 sunDirNow;
             if (tw_tune::u_sunDir.valid()) tw_tune::u_sunDir->get(sunDirNow);
             else sunDirNow = sunDirection;
+            twCarpetSunGate((float)sunDirNow.z());
             updateShadowCascades(warmEye3, fwd, sunDirNow);   // first-use hill-shadow bake + cascade fits
             twPostApplyJitter(viewer.getCamera(), 0);         // frame-0 jitter + TAA history reset state
             updatePostSun(viewer.getCamera(), sunDirNow);
@@ -5611,6 +5713,7 @@ int main(int argc, char** argv)
             osg::Vec3 sunDirNow;
             if (tw_tune::u_sunDir.valid()) tw_tune::u_sunDir->get(sunDirNow);
             else sunDirNow = sunDirection;
+            twCarpetSunGate((float)sunDirNow.z());
             updateShadowCascades(osg::Vec3((float)eye.x(), (float)eye.y(), (float)eye.z()),
                                  fwd, sunDirNow);
             // M2 TAA: apply the frame's sub-pixel projection jitter (no-op when TW_TAA=0) and pick

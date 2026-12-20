@@ -1710,9 +1710,20 @@ static void shutdown()
 static void dumpShot(const char* shotPrefix, int index)
 {
     if (!shotPrefix || !*shotPrefix) return;
-    if (!g_s.enabled || !g_s.buf.bits || g_s.bufW <= 0 || g_s.bufH <= 0 || !g_s.tgtVisible)
+    // Wave 16 (ux7): with HUD=0 (both panel HUD toggles off) the overlay is inactive -- tgtVisible
+    // is false and g_s.buf was never allocated -- so the old guard logged "dump skipped" and the QA
+    // "hud-none" evidence had no .shell.png. TW_SHELL_FORCE_DUMP=1 composites the scene still with
+    // an EMPTY (fully transparent) overlay layer, which is exactly what the screen shows in that
+    // state. It touches no GL pixel and is a no-op unless the env var is set.
+    const bool hiddenState = !g_s.startVisible && !g_s.helpVisible && !g_s.photo && hudMode() == 0;
+    const bool forceDump = std::getenv("TW_SHELL_FORCE_DUMP") != 0 && g_s.enabled && hiddenState;
+    const bool active = g_s.enabled && g_s.buf.bits && g_s.bufW > 0 && g_s.bufH > 0 && g_s.tgtVisible;
+    if (!active && !forceDump)
     {
-        OSG_NOTICE << "[Tidewater] shell: dump skipped (overlay not active)" << std::endl;
+        OSG_NOTICE << "[Tidewater] shell: dump skipped (overlay not active)";
+        if (g_s.enabled && hiddenState)
+            OSG_NOTICE << " -- HUD off; set TW_SHELL_FORCE_DUMP=1 for the empty-overlay composite";
+        OSG_NOTICE << std::endl;
         return;
     }
     char scenePath[1024];
@@ -1726,7 +1737,10 @@ static void dumpShot(const char* shotPrefix, int index)
         return;
     }
     const int sw = (int)scene.GetWidth(), sh = (int)scene.GetHeight();
-    const int bw = g_s.bufW, bh = g_s.bufH, ox = g_s.offX, oy = g_s.offY;
+    // forceDump: a 1x1 transparent overlay (drawn as a no-op over the scene) instead of the
+    // unallocated HUD buffer.
+    const int bw = active ? g_s.bufW : 1, bh = active ? g_s.bufH : 1;
+    const int ox = active ? g_s.offX : 0, oy = active ? g_s.offY : 0;
 
     // Paint the overlay a second time into an ARGB bitmap (the DIB was premultiplied for the
     // layered window; GDI+ wants plain ARGB for a clean source-over composite).
@@ -1734,7 +1748,7 @@ static void dumpShot(const char* shotPrefix, int index)
     {
         Graphics og(&ov);
         og.Clear(col(0, 0, 0, 0));
-        paintAll(og, bw, bh);
+        if (active) paintAll(og, bw, bh);
         og.Flush(FlushIntentionSync);
     }
     Bitmap out(sw, sh, PixelFormat32bppARGB);
@@ -1763,7 +1777,8 @@ static void dumpShot(const char* shotPrefix, int index)
                << " (scene " << sw << "x" << sh << " + overlay " << bw << "x" << bh << " at "
                << ox << "," << oy << "; start=" << (g_s.startVisible ? 1 : 0)
                << " help=" << (g_s.helpVisible ? 1 : 0) << " photo=" << (g_s.photo ? 1 : 0)
-               << " hud=" << (g_s.hud ? 1 : 0) << ")" << std::endl;
+               << " hud=" << (g_s.hud ? 1 : 0) << " forced=" << (forceDump ? 1 : 0) << ")"
+               << std::endl;
 }
 
 } // namespace tw_shell

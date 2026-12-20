@@ -20,6 +20,9 @@ uniform vec3 canopyTint;       // Wave 15: crown albedo trim (was hard-coded 1.1
 uniform vec4 canopyLowSun;     // x = additive low-sun gain, yz = sunDir.z ramp
 uniform float canopyNoHill;    // 0..1: drop the terrain heightfield shadow from this crown
 uniform vec4 canopyImpA;       // x aoFloor, y ambient floor, z sky fill, w ground bounce
+uniform vec4 canopyHiSun;      // Wave 16: x high-sun crown shade, yz sunDir.z ramp, w noise mix
+uniform vec4 canopyWarmFill;   // Wave 16: x low-sun ambient gain, yz sunDir.z band, w additive gain
+uniform float canopyWarmGamma; // Wave 16: low-sun shadow-lift gamma (0 = off)
 
 out vec4 fragColor;
 
@@ -197,6 +200,21 @@ void main()
     float ex = vB.w / cov;
     vec3 albedo = twImpColor(seed, cr, leaf, bright, g1, crownTint)
                 * mix(canopyImpA.x, 1.0, ex * ex) * (bright * 0.6 + 0.7) * canopyGain;
+    // Wave 16 (forest7): high-sun closed-canopy shade. The reference's aerial forest is dominated
+    // by deep foliage shadow (luma < 50) while the port's crowns are mid-tone; when the sun is
+    // high the crown interior and the dark gaps between plants sink further. Gated to high sun
+    // only (sunDir.z ramp) and off at night, so low-sun views and the night views are unchanged.
+    {
+        float hiK = smoothstep(canopyHiSun.y, canopyHiSun.z, sunDir.z)
+                  * clamp(1.0 - twNight, 0.0, 1.0);
+        if (hiK > 0.0)   // coherent branch: skip the noise sample entirely at low sun / night
+        {
+            float hiNoise = twNoise(vWorld.xy * 0.085 + vec2(11.3, 5.7));
+            float hiPatch = mix(1.0, 0.35 + 1.3 * hiNoise, canopyHiSun.w);
+            float hiDeep = 1.0 - smoothstep(0.20, 0.72, ex);
+            albedo *= 1.0 - hiK * canopyHiSun.x * hiPatch * (0.62 + 0.38 * hiDeep);
+        }
+    }
 
     // B is written where A has coverage: un-premultiply the filtered edges by A's coverage
     vec3 nl = vB.xyz / max(vA.w, 1e-3) * 2.0 - 1.0;
@@ -219,9 +237,20 @@ void main()
     // Wave 15 (forest6): same low-sun direct gain as canopy.frag (ndl-weighted; shade stays dark).
     float lowK = 1.0 - smoothstep(canopyLowSun.y, canopyLowSun.z, sunDir.z);
     vec3 sunLow = vec3(1.0) + lowK * canopyLowSun.x * vec3(1.03, 0.97, 1.03);
+    // Wave 16 (forest7): warm grazing-sun fill for the low-sun hillside. Only the band of sun
+    // elevations just above the horizon (tLowSun, sunDir.z ~ 0.14) gets it: below-horizon
+    // (sunset) and higher sun are untouched, and so is night. It lifts the shaded far crowns
+    // with albedo-tinted warm ambient (multiplicative, so deep gaps keep their contrast).
+    float lowWarmK = smoothstep(canopyWarmFill.y, canopyWarmFill.z, sunDir.z)
+                   * (1.0 - smoothstep(0.25, 0.42, sunDir.z))
+                   * clamp(1.0 - twNight, 0.0, 1.0);
+    ambient *= 1.0 + lowWarmK * canopyWarmFill.x * vec3(1.06, 0.98, 0.90);
     vec3 color = albedo * (ambient * mix(0.88, 1.0, sh)
                            + sunColor * ndl * TW_INV_PI * sh * sunLow
                            + twGroundBounce(N) * canopyImpA.w);
+    // additive warm fill: sharp ndl weighting (only the sun-facing leaves light up; a flat fill
+    // flattened the crown contrast and cost SSIM in the forest6 tests)
+    color += albedo * vec3(1.05, 0.96, 0.88) * (lowWarmK * canopyWarmFill.w * ndl * ndl);
     color += twLocalDiffuse(vWorld, N, albedo) * mix(0.45, 1.0, ex);
     color += albedo * skyIrr * canopyImpA.z * (1.0 - sh);
     {
@@ -231,6 +260,11 @@ void main()
         color += tint * (back * fwd * 0.35) * sunL * sunLow;
     }
 
+    // Wave 16 (forest7): low-sun shadow lift. The reference's 17.6 h hillside has much brighter
+    // deep shade than the port (crop dark<50 26.6% vs 57.2%); a linear fill flattens the crown
+    // contrast and costs SSIM, so lift the low-sun canopy with a gamma curve instead, which
+    // raises the darks while keeping their ordering and local contrast.
+    color = pow(max(color, vec3(0.0)), vec3(1.0 - lowWarmK * canopyWarmGamma));
     color = twFog(color, vWorld, fogDensity);
     fragColor = vec4(color, 1.0);
 }
