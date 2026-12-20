@@ -112,7 +112,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 # BUILD OK exe=... build\verse\bin\osgVerse_Game_TideWater.exe
 ```
 
-`tools/build.ps1` syncs `osgverse/assets/shaders/tidewater/*` into `build/verse/shaders/tidewater/` and builds `osgVerse_Game_TideWater`; CMake automatically depends on the `osgdb_verse_mesh` plugin (14 scanned props load via `.obj.verse_mesh`), so building the app alone no longer leaves the props unloaded. `-SyncOnly` syncs shaders only. `tools/shot.ps1` sets `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH` (OSG 3.6.5 plugins + `<exe>/osgPlugins-*`). Details: [`osgverse/applications/game_tidewater/README.md`](osgverse/applications/game_tidewater/README.md), [`tools/README.md`](tools/README.md).
+`tools/build.ps1` syncs `osgverse/assets/shaders/tidewater/*` into `build/verse/shaders/tidewater/` and builds `osgVerse_Game_TideWater`; CMake automatically depends on the `osgdb_verse_mesh` plugin (14 scanned props load via `.obj.verse_mesh`), so building the app alone no longer leaves the props unloaded. `-SyncOnly` syncs shaders only. `tools/shot.ps1` sets `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH` (OSG 3.6.5 plugins + `<exe>/osgPlugins-*`). Details: `applications/game_tidewater/README.md`, [`tools/README.md`](tools/README.md).
 
 ### Runtime assets (not committed)
 

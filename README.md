@@ -113,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 # BUILD OK exe=... build\verse\bin\osgVerse_Game_TideWater.exe
 ```
 
-`tools/build.ps1` 自动同步 `osgverse/assets/shaders/tidewater/*` 到 `build/verse/shaders/tidewater/`，并构建 `osgVerse_Game_TideWater`；CMake 自动依赖 `osgdb_verse_mesh` 插件（14 个 `.obj.verse_mesh` 扫描道具），只 build app 也不会缺道具。`-SyncOnly` 只同步 shader。`tools/shot.ps1` 自动设置 `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH`（含 `osgPlugins-3.6.5` 与 exe 旁 `osgPlugins-*`）。细节见 [`osgverse/applications/game_tidewater/README.md`](osgverse/applications/game_tidewater/README.md) 与 [`tools/README.md`](tools/README.md)。
+`tools/build.ps1` 自动同步 `osgverse/assets/shaders/tidewater/*` 到 `build/verse/shaders/tidewater/`，并构建 `osgVerse_Game_TideWater`；CMake 自动依赖 `osgdb_verse_mesh` 插件（14 个 `.obj.verse_mesh` 扫描道具），只 build app 也不会缺道具。`-SyncOnly` 只同步 shader。`tools/shot.ps1` 自动设置 `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH`（含 `osgPlugins-3.6.5` 与 exe 旁 `osgPlugins-*`）。细节见 `applications/game_tidewater/README.md` 与 [`tools/README.md`](tools/README.md)。
 
 ### 运行资产（不入库）
 
