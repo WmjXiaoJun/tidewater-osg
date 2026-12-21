@@ -1,4 +1,4 @@
-# Tidewater · osgVerse Port
+﻿# Tidewater · osgVerse Port
 
 > A native desktop re-creation of [dgreenheck/tidewater](https://github.com/dgreenheck/tidewater)'s WebGPU tropical island, written in **C++17 + OpenSceneGraph + osgVerse**.
 >
@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full fork worktree (same root layout as upstream) + Chinese README / gallery / promo / tools |
+| **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full fork worktree (same root layout as upstream) + Chinese README / gallery / tools |
 | **GitHub (port overlay + docs/media only)** | <https://github.com/WmjXiaoJun/tidewater-osg> — runtime asset zip in Releases |
 | **Upstream osgVerse** | base master `7dec046a` (fetched 2026-12-21); PR #36 (Wave 14) merged; port at `applications/game_tidewater/`, new PR for Wave 16/17 |
 | **Acceptance / reports** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§21; [`docs/fidelity/README.md`](docs/fidelity/README.md) |
@@ -70,8 +70,7 @@ All full-size stills and Wave 12–16 comparisons: [`docs/fidelity/media/screens
 - Pulled the latest `xarray/osgverse` master `7dec046a` (182 files of upstream changes since `f524d9a0`). The only overlap on the Tidewater side was `applications/game_tidewater/shaderlib.inc`, where the very long GLSL string is now split into `std::string` chunks; merged it while keeping the Wave 15 `twFog` fix.
 - **Repository layout now matches upstream at the root**: the old `osgverse/` wrapper is gone — the root is the upstream osgVerse tree (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `pipeline/`, `plugins/`, `tools/`, `helpers/` …) plus our README/gallery/promo/docs. Build with `cmake -S . -B build`; the exe is `build/bin/osgVerse_Game_TideWater.exe`.
 - Rebuilt on `7dec046a`: **exe 17:28:35 / 3,437,568 B / sha256 `865237AB…B4422474`**; shader tree unchanged `2CB33B34…`; **960×540 hash still `3E36507A…`**; **20-camera re-run: 18/20 identical to Wave 16**, the rest night-beach 33.58→33.61/0.6569→0.6566 and night-pier 36.54→36.47/0.5076→0.5072 (within tolerance) → upstream changes do not affect the port's visuals.
-- gitee `tidewater` is now the fork root layout (still a single branch); the PR branch (`tidewater-wave17`) contains only the code/tools/report delta against upstream (no root README, media or promo).
-- Also added the **showcase video** `docs/fidelity/media/promo/tidewater_promo_1080p60.mp4` (64.4 s / 1080p60 / stereo) and `tools/promo/`; see Videos above and `docs/fidelity/README.md` §22.
+- gitee `tidewater` is now the fork root layout (still a single branch); the PR branch (`tidewater-wave17`) contains only the code/tools/report delta against upstream (no root README or media).
 
 <details>
 <summary><b>Wave 15 (2026-12-17)</b>: synced to upstream f524d9a0; night-haze fix (night-village SSIM 0.6493→0.8481), canopy tone, coast band tone, Joe/arch details, walker GL OOM fix, settings persistence, Chinese F1</summary>
@@ -96,7 +95,7 @@ All full-size stills and Wave 12–16 comparisons: [`docs/fidelity/media/screens
 
 ### Layout & branches
 
-**gitee keeps ONE branch, `tidewater`** (default): the full **fork worktree**, root layout identical to upstream `xarray/osgverse` (`applications/`, `assets/`, `pipeline/`, `tools/`, `helpers/` …, synced to master `7dec046a`) + the port + Chinese README/gallery/promo + `docs/`, `refshots/`. Old branches and per-Wave history were cleaned up (single root commit + follow-ups).
+**gitee keeps ONE branch, `tidewater`** (default): the full **fork worktree**, root layout identical to upstream `xarray/osgverse` (`applications/`, `assets/`, `pipeline/`, `tools/`, `helpers/` …, synced to master `7dec046a`) + the port + Chinese README/gallery + `docs/`, `refshots/`. Old branches and per-Wave history were cleaned up (single root commit + follow-ups).
 
 **The GitHub repo is the port-only overlay**: `applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`, root README/NOTICE/PLAN (no engine or `reference/`). To overlay onto an osgVerse worktree (≥ `7dec046a`), copy `applications/game_tidewater`, `assets/shaders/tidewater`, `tools/`, `run_tidewater.ps1` to the worktree root; `tools/build.ps1` auto-detects the upstream layout (`TW_BUILD_DIR` optional; set `OSG_ROOT` or provide `build/sdk` for the first auto-configure).
 
@@ -229,8 +228,8 @@ refshots/                         reference stills (JPEG baseline)
 
 ## Open-source scope
 
-- **gitee**: <https://gitee.com/XiaoXiaowj/osgverse> — the only maintained branch `tidewater` (default; full fork worktree + Chinese README/gallery/promo, images as absolute Gitee raw URLs).
-- **GitHub**: <https://github.com/WmjXiaoJun/tidewater-osg> — port-only overlay (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`, promo) + asset zip in Releases; no `reference/`, runtime assets, or osgVerse/OSG engine.
+- **gitee**: <https://gitee.com/XiaoXiaowj/osgverse> — the only maintained branch `tidewater` (default; full fork worktree + Chinese README/gallery, images as absolute Gitee raw URLs).
+- **GitHub**: <https://github.com/WmjXiaoJun/tidewater-osg> — port-only overlay (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`) + asset zip in Releases; no `reference/`, runtime assets, or osgVerse/OSG engine.
 - **Upstream**: PR #36 merged into `xarray/osgverse` (Wave 14); current base synced to latest master `7dec046a` (2026-12-21); Wave 15/16 changes are submitted via a temporary PR branch (deleted once merged/closed); `tidewater` stays the single long-lived showcase branch.
 - Reference project: <https://github.com/dgreenheck/tidewater> (MIT).
 
@@ -239,3 +238,4 @@ refshots/                         reference stills (JPEG baseline)
 - This port/docs: MIT (`LICENSE`).
 - Upstream [Tidewater](https://github.com/dgreenheck/tidewater) (MIT, © 2026 DRG Software Solutions LLC): scene, algorithms, data, panel, acceptance references; audio (Freesound CC0), Poly Haven CC0 scanned props, Rocketbox characters (MIT), OFL/Apache fonts — see upstream `CREDITS.md`.
 - [osgVerse](https://gitee.com/XiaoXiaowj/osgverse) (MIT, © 2023-2025 Wang Rui) and [OpenSceneGraph](https://github.com/openscenegraph/OpenSceneGraph) (OSGPL). See `NOTICE.md`.
+
