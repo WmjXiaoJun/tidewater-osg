@@ -5,13 +5,13 @@
 > 范围 **M0–M2**：参考资产与可信对拍基线、主视觉、系统与氛围、App 外壳与玩家交互。**不做 M3 游戏层**（钓鱼/交易/存档/背包/小地图），**不做 NPC 摊主**。
 
 **当前交付：Wave 16**（2026-12-20，见下方「最新进展」）
-最终 exe **15:35:35 / 3,435,008 B / sha256 `1CA9F6FB…90A4F64B`** · QA §21：20 机位 **0 回归 / 3 改善（aerial、night-beach、night-village）/ 17 容差内**。
+最终 exe **15:35:35 / 3,435,008 B / sha256 `1CA9F6FB…90A4F64B`** · QA §21：20 机位 **0 回归 / 3 改善（aerial、night-beach、night-village）/ 17 容差内**。**2026-12-21 已同步上游 master `7dec046a`**（新 exe `17:28:35 / 3,437,568 B / 865237AB…`，20 机位复测一致）。
 
 | | |
 |---|---|
-| **gitee（唯一维护分支 `tidewater`，默认）** | <https://gitee.com/XiaoXiaowj/osgverse> — 完整工作树 + 中文 README / 效果图 / 工具 |
+| **gitee（唯一维护分支 `tidewater`，默认）** | <https://gitee.com/XiaoXiaowj/osgverse> — 完整 fork 工作树（根目录与上游同构）+ 中文 README / 效果图 / 宣传片 / 工具 |
 | **GitHub（仅复刻 overlay + 文档/媒体）** | <https://github.com/WmjXiaoJun/tidewater-osg> — Release 提供运行资产 zip |
-| **上游 osgVerse** | PR #36 已合并（Wave 14），基线 master `f524d9a0`，演示位于 `applications/game_tidewater/` |
+| **上游 osgVerse** | 基线 master `7dec046a`（2026-12-21 拉取）；PR #36（Wave 14）已合并；复刻在 `applications/game_tidewater/`，Wave 16/17 新 PR 见 ` pulls ` |
 | **验收 / 报告** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§21；[`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
@@ -52,10 +52,13 @@
 
 ## 视频
 
-- [船尾迹 + 追尾相机（6 s，1280×720，60 fps）](docs/fidelity/media/boat_wake_6s.mp4)
-- [栈道→沙滩步行（5 s，1280×720，60 fps）](docs/fidelity/media/beach_walk_5s.mp4)
+[![promo](docs/fidelity/media/promo/poster.jpg)](docs/fidelity/media/promo/tidewater_promo_1080p60.mp4)
 
-> 视频在 Wave 14 最终 exe 上录制（`TW_SEQ` + ffmpeg H.264 crf18；Wave 15/16 未重录）。
+- **宣传片：[`tidewater_promo_1080p60.mp4`](docs/fidelity/media/promo/tidewater_promo_1080p60.mp4)（64.4 s，1920×1080，60 fps，立体声）** — 用 **C++17 + OpenSceneGraph + osgVerse** 实时渲染的 Tidewater 复刻版画面逐帧录制：第一人称漫步、俯瞰海湾、驾船尾迹、跃入浅海、珊瑚礁鱼群、黄金时刻、落日、夜色村落、村落/棕榈、全中文控制表、实时设置面板、HUD 与拍照模式、**OSG C++ 技术卡**与片尾。所有画面均由该 C++/OSG 程序实时渲染，无预渲染视频或离线烘焙动画；音轨由游戏自带音频资产合成。
+- 素材与录制参数：[`docs/fidelity/media/promo/`](docs/fidelity/media/promo/README.md)（11 段 1080p60 原始片段、7 张 1080p UI 截图、时间线与复现命令）；后期管线在 [`tools/promo/`](tools/promo/)（`timeline.py` / `make_overlays.py` / `make_audio.py` / `build_promo.py`）。
+- 早期短片（Wave 14 exe，1280×720）：[船尾迹 + 追尾相机（6 s）](docs/fidelity/media/boat_wake_6s.mp4)、[栈道→沙滩步行（5 s）](docs/fidelity/media/beach_walk_5s.mp4)。
+
+> 宣传片在 **Wave 16 最终 exe**（2026-12-20 15:35:35，3,435,008 B）上以 `TW_SEQ` 逐帧渲染 + `ffmpeg` 编码；早期两段短片为 Wave 14 录制。
 
 ## 最新进展：Wave 16（2026-12-20）
 
@@ -65,6 +68,14 @@
 - **村落（village7）**：Joe 灯侧墙夜间翻转法线取灯照（mat6 夜 ×3.1）；mat7 拆冰床/深木台面；新增 mat8 前柜台檐下/左端遮蔽；lap 墙夜 2.2；鱼摊灯 7.5→6.0、拱门灯笼 6.0→5.2、栈道光 2.5→2.3 → **Joe 灯侧墙 56→87（ref 88）**、**冰/台面 41→27（ref 22）**、Joe 区 25.9→21.4、C 远窗 6.4→3.6；**night-village 12.40/0.8501**；village 白天 29.90 不变；0 新资产/几何/光源，colliders 120/74。
 - **交互/收尾（ux7）**：**Esc 根因** = OSG Viewer 的 `_keyEventSetsDone` 默认把 Esc 当退出 → 主循环退出（不是丢键）；加 `viewer.setKeyEventSetsDone(0)`（WM_CLOSE/QUIT 仍退出）→ 合成/真实键 Esc 后 T/H/Tab 正常（403–566 帧），start 屏 Esc 不再退出；`TW_PANELSHOT_EXIT` 不再误报 FAIL（27 PNG / exit 0）；设置非法值夹取/拒绝（999×999 被拒→默认窗口；FOV 250→90、sens 99→2.5 等，env 同样夹取）；`TW_SHELL_FORCE_DUMP=1` 让 HUD=0 也能出截图；`audio_drive` 的 voice 差异为 mixer 时序噪声（事件序列一致，board/drive CSV 仍逐字节同 W15）；**干净 checkout 无 gen_cache 首跑可复现 960 hash**（生成确定、与缓存逐字节同）。
 - **已知残留**：beach SSIM 0.8046（未到 0.806）、白带右段仍偏亮/卷唇 tube 未做、底缘 foam/湿膜未动；tLowSun 27.56、swashAbove 30.45 未动；night-pier SSIM −0.0011、night-beach SSIM −0.0042（tilt 折中，容差内）；`-View village` 960×540 冠层像素偶发 150–220 px 非确定性（既有，TW_TAA=0 仍抖）；aerial 深水 G/B 偏低。
+
+## 上游同步 + 结构对齐（2026-12-21）
+
+- 拉取王锐最新 `xarray/osgverse` master `7dec046a`（相对 `f524d9a0`：182 个文件的上游改动）。Tidewater 侧唯一重叠是 `applications/game_tidewater/shaderlib.inc` 把超长 GLSL 字符串改为 `std::string` 分段；已合并并保留 Wave 15 的 `twFog` 修复。
+- **仓库结构按上游改成根布局**：去掉原来的 `osgverse/` 包装 —— 根目录现在就是上游 osgVerse 的目录树（`applications/game_tidewater/`、`assets/shaders/tidewater/`、`pipeline/`、`plugins/`、`tools/`、`helpers/` …）+ 我们的 README/效果图/宣传片/文档。构建命令变为 `cmake -S . -B build`，exe 在 `build/bin/osgVerse_Game_TideWater.exe`。
+- 在 `7dec046a` 上重新构建：**exe 17:28:35 / 3,437,568 B / sha256 `865237AB…B4422474`**；shader 树不变 `2CB33B34…`；**960×540 hash 仍为 `3E36507A…`**；**20 机位复测 18/20 与 Wave 16 完全相同**（其余 night-beach 33.58→33.61/0.6569→0.6566、night-pier 36.54→36.47/0.5076→0.5072，容差内）→ 上游改动不影响复刻画面。
+- gitee 的 `tidewater` 重构为 fork 根布局（仍单分支）；PR 分支（`tidewater-wave17`）只含相对上游的代码/工具/报告改动（不含根 README、媒体与宣传片）。
+- 另新增 **宣传片** `docs/fidelity/media/promo/tidewater_promo_1080p60.mp4`（64.4 s / 1080p60 / 立体声）与 `tools/promo/`，详见上方"视频"与 `docs/fidelity/README.md` §22。
 
 <details>
 <summary><b>Wave 15（2026-12-17）</b>：同步上游 f524d9a0 + 夜雾修复（night-village SSIM 0.6493→0.8481）、远冠暖调、白带 tone、Joe/拱门细节、walker GL OOM 修复、设置持久化、F1 全中文</summary>
@@ -89,38 +100,38 @@
 
 ### 布局与分支
 
-**gitee 只维护一个分支 `tidewater`**（默认）：完整工作树 `osgverse/`（= 上游 `xarray/osgverse` master `f524d9a0` + 复刻）+ 中文 README/图 + `tools/`、`docs/`、`refshots/`。旧分支与逐 Wave 历史已清理（单一 root commit + 本机后续提交）。
+**gitee 只维护一个分支 `tidewater`**（默认）：完整 **fork 工作树**，根目录布局与上游 `xarray/osgverse` 一致（`applications/`、`assets/`、`pipeline/`、`tools/`、`helpers/` …，已同步到 master `7dec046a`）+ 复刻改动 + 中文 README/效果图/宣传片 + `docs/`、`refshots/`。旧分支与逐 Wave 历史已清理（单一 root commit + 后续提交）。
 
-**GitHub 仓库是仅复刻的 overlay（新布局，无 `osgverse/` 前缀）**：`applications/game_tidewater/`、`assets/shaders/tidewater/`、`tools/`、`docs/fidelity/`、根 README/NOTICE/PLAN。对已有 osgVerse 工作树（≥ `f524d9a0`）：把 `applications/game_tidewater`、`assets/shaders/tidewater`、`tools/`、`run_tidewater.ps1` 拷到工作树根即可；`tools/build.ps1` 自动识别 upstream 布局（`TW_BUILD_DIR` 可选 build 目录；首次 auto-configure 需设 `OSG_ROOT`）。
+**GitHub 仓库是仅复刻的 overlay**：`applications/game_tidewater/`、`assets/shaders/tidewater/`、`tools/`、`docs/fidelity/`、根 README/NOTICE/PLAN（不含引擎与 `reference/`）。对已有 osgVerse 工作树（≥ `7dec046a`）：把 `applications/game_tidewater`、`assets/shaders/tidewater`、`tools/`、`run_tidewater.ps1` 拷到工作树根；`tools/build.ps1` 自动识别 upstream 布局（`TW_BUILD_DIR` 可选；首次 auto-configure 用 `OSG_ROOT` 或 `build/sdk`）。
 
 ```powershell
-# 方式 A：gitee 完整工作树（含引擎快照 + 复刻 + 中文 README/工具/文档/参考静帧）
+# 方式 A：gitee 完整 fork 工作树（根目录即上游 osgVerse 树 + 复刻 + 中文 README/工具/文档/参考静帧）
 git clone -b tidewater https://gitee.com/XiaoXiaowj/osgverse.git tidewater
 cd tidewater
 # 本机把 OSG 3.6.5 装在 build/sdk，或自备 OSG（下面 -DOSG_ROOT 换成你的路径）
 
-# 方式 B：GitHub overlay 到自己的 osgVerse 工作树（≥ f524d9a0）
+# 方式 B：GitHub overlay 到自己的 osgVerse 工作树（≥ 7dec046a）
 #   applications/game_tidewater、assets/shaders/tidewater、tools/、run_tidewater.ps1 → 工作树根
 ```
 
 ### 构建
 
 ```powershell
-cmake -S osgverse -B build/verse -G "Visual Studio 18 2026" -A x64 `
-      -DCMAKE_INSTALL_PREFIX="$PWD/build/verse/sdk" -DOSG_ROOT="$PWD/build/sdk" `
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+      -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk-install" -DOSG_ROOT="$PWD/build/sdk" `
       -DVERSE_BUILD_WITH_QT=OFF -DVERSE_BUILD_WITH_CUDA=OFF
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
-# BUILD OK exe=... build\verse\bin\osgVerse_Game_TideWater.exe
+# BUILD OK exe=... build\bin\osgVerse_Game_TideWater.exe
 ```
 
-`tools/build.ps1` 自动同步 `osgverse/assets/shaders/tidewater/*` 到 `build/verse/shaders/tidewater/`，并构建 `osgVerse_Game_TideWater`；CMake 自动依赖 `osgdb_verse_mesh` 插件（14 个 `.obj.verse_mesh` 扫描道具），只 build app 也不会缺道具。`-SyncOnly` 只同步 shader。`tools/shot.ps1` 自动设置 `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH`（含 `osgPlugins-3.6.5` 与 exe 旁 `osgPlugins-*`）。细节见 `applications/game_tidewater/README.md` 与 [`tools/README.md`](tools/README.md)。
+`tools/build.ps1` 自动同步 `assets/shaders/tidewater/*` 到 `build/shaders/tidewater/`，并构建 `osgVerse_Game_TideWater`（`build/bin/`）；CMake 自动依赖 `osgdb_verse_mesh` 插件（14 个 `.obj.verse_mesh` 扫描道具），只 build app 也不会缺道具。`-SyncOnly` 只同步 shader。`tools/shot.ps1` 自动设置 `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH`（含 `osgPlugins-3.6.5` 与 exe 旁 `osgPlugins-*`）。细节见 `applications/game_tidewater/README.md` 与 [`tools/README.md`](tools/README.md)。
 
 ### 运行资产（不入库）
 
 约 **125 MiB**（音频 54、村落贴图 32.5、道具 29.1、鲸鱼 7.3、云形状 1、keyart 0.8 MiB；GitHub Release zip ≈ 76 MB）。三种方式：
 
 1. **首次启动自动下载/转换**：`applications/game_tidewater/download_assets.py` 在缺资产时由程序调用（Python 3 + ffmpeg；`TW_PYTHON`/`FFMPEG` 指定路径；`TW_TIDEWATER_SOURCE` 指向本地参考 checkout 可免下载），输出到 `<exe_dir>/../tidewater`。
-2. **完整工作树 / Release 包**：`osgverse/applications/game_tidewater/assets/` 已带转换好的资产；或从 GitHub Release 下载 `tidewater-assets-v0.1.0.zip` 解压到该目录。
+2. **完整工作树 / Release 包**：`applications/game_tidewater/assets/` 已带转换好的资产；或从 GitHub Release 下载 `tidewater-assets-v0.1.0.zip` 解压到该目录。
 3. **重新生成**：`tools/assets/` 的 Node 脚本（`convert_audio.mjs`、`convert_audio_events.mjs`、`extract_cloudshape.mjs`、`make_whale_assets.mjs`、`repack_props.mjs`、`ui_keyart.mjs`、`bake_village_maps.mjs`）。细节见 `applications/game_tidewater/assets/MANIFEST.md`。其余几何/纹理由 C++ 生成器运行时构建到 `gen_cache/`。
 
 ### 运行
@@ -128,10 +139,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 ```powershell
 .\run_tidewater.ps1 -Res 1600x900      # 窗口 1600×900（1280x720 / 1920x1080 / 2400x1350 亦可）
 .\run_tidewater.ps1 -Fullscreen        # 无边框全屏 2560×1440（F11 / Alt+Enter 即时切换）
-# 直接运行：.\build\verse\bin\osgVerse_Game_TideWater.exe
+# 直接运行：.\build\bin\osgVerse_Game_TideWater.exe
 ```
 
-完整工作树会自动 `TW_ASSET_DIR=osgverse\applications\game_tidewater\assets`；上游布局未带资产时走 `<exe_dir>/../tidewater` 自动下载；也可显式设 `TW_ASSET_DIR`。全屏内部输出固定 2560×1440（rs0.8 → 场景 2048×1152）。
+完整工作树会自动 `TW_ASSET_DIR=applications\game_tidewater\assets`；上游布局未带资产时走 `<exe_dir>/../tidewater` 自动下载；也可显式设 `TW_ASSET_DIR`。全屏内部输出固定 2560×1440（rs0.8 → 场景 2048×1152）。
 
 ### 操作
 
@@ -205,10 +216,10 @@ README.md / README.en.md          中文/英文总览（本文件）
 LICENSE / NOTICE.md               MIT + 来源/第三方声明
 RUN.md / TIDEWATER_FIDELITY_PLAN.md   运行手册与 M0–M2 fidelity 计划
 docs/fidelity/                    审计/工作包报告、QA 验收（m2/acceptance.md §0–§21）、媒体（media/）
-osgverse/applications/game_tidewater/   移植应用（tidewater_main.cpp + *.inc + gen/ + download_assets.py + tools/*_check.cpp）
-osgverse/assets/shaders/tidewater/      85 个 GLSL
-osgverse/helpers/docs/fidelity/         上游 PR 同款报告（与 docs/fidelity 的 md 同步）
-osgverse/                         上游 xarray/osgverse master f524d9a0 + 复刻
+applications/game_tidewater/        移植应用（tidewater_main.cpp + *.inc + gen/ + download_assets.py + tools/*_check.cpp）
+assets/shaders/tidewater/          85 个 GLSL
+helpers/docs/fidelity/            上游 PR 同款报告（与 docs/fidelity 的 md 同步）
+（根目录其余）                     上游 xarray/osgverse master 7dec046a（applications/、assets/、pipeline/、plugins/、tools/、helpers/ …）+ 复刻
 tools/                            build.ps1 / shot.ps1 / assets / ref_capture / opensource
 refshots/                         参考静帧（JPEG 基线）
 ```
@@ -222,9 +233,9 @@ refshots/                         参考静帧（JPEG 基线）
 
 ## 开源范围
 
-- **gitee**：<https://gitee.com/XiaoXiaowj/osgverse> —— 唯一维护分支 `tidewater`（默认；完整工作树 + 中文 README/效果图，图片为 Gitee raw 绝对地址）。
-- **GitHub**：<https://github.com/WmjXiaoJun/tidewater-osg> —— 仅复刻 overlay（`applications/game_tidewater/`、`assets/shaders/tidewater/`、`tools/`、`docs/fidelity/`）与 Release 资产 zip；不含 `reference/`、运行资产、osgVerse/OSG 引擎。
-- **上游**：PR #36 已合并进 `xarray/osgverse`（Wave 14）；Wave 15/16 的残余优化直接在 gitee `tidewater` 维护，需要时再向上游提 PR（不再另建长期分支）。
+- **gitee**：<https://gitee.com/XiaoXiaowj/osgverse> —— 唯一维护分支 `tidewater`（默认；完整 fork 工作树 + 中文 README/效果图/宣传片，图片为 Gitee raw 绝对地址）。
+- **GitHub**：<https://github.com/WmjXiaoJun/tidewater-osg> —— 仅复刻 overlay（`applications/game_tidewater/`、`assets/shaders/tidewater/`、`tools/`、`docs/fidelity/`、promo）与 Release 资产 zip；不含 `reference/`、运行资产、osgVerse/OSG 引擎。
+- **上游**：PR #36 已合并进 `xarray/osgverse`（Wave 14）；当前基线已同步到最新 master `7dec046a`（2026-12-21）；Wave 15/16 的改动通过 PR 提交（临时 PR 分支，合并/关闭后删除），`tidewater` 继续作为唯一长期展示分支。
 - 参考项目：<https://github.com/dgreenheck/tidewater>（MIT）。
 
 ## 许可与致谢

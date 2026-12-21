@@ -1,5 +1,7 @@
 # Tidewater 程序化生成移植 — 进度与操作手册
 
+> layout note (2026-12-21): the repo now uses the upstream osgVerse root layout — the app lives at `applications/game_tidewater/`, the build tree is `build/` and the exe is `build/bin/osgVerse_Game_TideWater.exe`. Older paths below (`build/verse`, `tidewater_demo`) have been rewritten where possible; historical numbers stay as recorded.
+
 > **2026-12-14 M0（当前）**：以下 M0 段是当前状态；再往下从「历史记录」开始是 2026-12-13 及更早轮次的记录，
 > **与 M0 冲突处以 M0 为准**。完整审计/M0 报告见 [`docs/fidelity/`](docs/fidelity/README.md)，
 > 计划与 M1/M2 任务见 [`TIDEWATER_FIDELITY_PLAN.md`](TIDEWATER_FIDELITY_PLAN.md)。
@@ -27,7 +29,7 @@
 > 另：B9 文档/清单同步（本次）：`docs/fidelity/` 入库、`README.md`/`assets/MANIFEST.md`/`RUN.md`/`tools/README.md` 更新、
 `CMakeLists.txt` 注释 MCI→waveOut。
 
-### 验收数字（同一个 exe：`build/verse/bin/osgVerse_Game_TideWater.exe`，2026-12-14 19:01:00，2,748,416 B，SHA256 `7caa43bd…`）
+### 验收数字（同一个 exe：`build/bin/osgVerse_Game_TideWater.exe`，2026-12-14 19:01:00，2,748,416 B，SHA256 `7caa43bd…`）
 
 - **确定性**：beach 960×540 的 `*.bmp_0.bmp` 两次/三次运行 SHA256 相同 **`6FA357B8…F15630`**（跨 18:57 与 19:01 两版 exe）；
   `TW_SEQ=3` 两次运行逐帧 hash 相同且帧间不同。命令：`tools/shot.ps1 -Out tmp/m0/det-beach-c -Res 960x540 -View beach`，再 `Get-FileHash … -Algorithm SHA256`。
@@ -45,7 +47,7 @@
 
 - **非生成资产约 62.5 MiB**（`assets/` 仍 `.gitignore`，不入库）：whale 4 文件 7.31 MiB、audio 49 文件 25.11 MiB、
   props 31 文件 29.11 MiB（2048² atlas 16 MiB、signs 8 MiB、14 OBJ+MTL、catalog）、clouds `cloudshape64.raw` 1 MiB。
-- **生成类 20 文件 163.3 MiB**（`build/verse/bin/gen_cache/`，首次运行自动生成，`--bake-assets <dir>` 可导出）：
+- **生成类 20 文件 163.3 MiB**（`build/bin/gen_cache/`，首次运行自动生成，`--bake-assets <dir>` 可导出）：
   地形/植被/叶簇/冠层/云/泡沫/礁石/鱼群(含 30 字段群表)/村落/船。`assets/terrain/`、`vegetation/`、`reef/`、`boat/`、`village/`、`ocean/` 已不再需要。
 - **旧的 226.7 MiB / 77 文件资产包已作废**；`title overlay`（旧 12.4 MiB 静态叠图）**退役**，代码仍打印 `title overlay missing` 但默认 `titleAmount=0`，M2 用 `reference/public/ui/keyart*.jpg` 做 loader/start UI。
 - Bootstrap 脚本：`tools/assets/convert_audio.mjs`、`make_whale_assets.mjs`、`repack_props.mjs`（cloud shape 取上游 `baseShape64.bin` 的 mip0 或 `tools_gen_clouds`；keyart 待 M2）。详见 [`assets/MANIFEST.md`](applications/game_tidewater/assets/MANIFEST.md) 与 [`tools/README.md`](tools/README.md)。
@@ -127,16 +129,16 @@
 
 ```powershell
 # 构建（OSG 3.6.5 + osgVerse，已在本机验证）
-cmake -S osgverse -B build/verse -G "Visual Studio 18 2026" -A x64 `
-      -DCMAKE_INSTALL_PREFIX=$PWD/build/verse/sdk -DOSG_ROOT=$PWD/build/sdk `
+cmake -S osgverse -B build -G "Visual Studio 18 2026" -A x64 `
+      -DCMAKE_INSTALL_PREFIX=$PWD/build/sdk -DOSG_ROOT=$PWD/build/sdk `
       -DVERSE_BUILD_WITH_QT=OFF -DVERSE_BUILD_WITH_CUDA=OFF
-cmake --build build/verse --config Release --target osgVerse_Game_TideWater
+cmake --build build --config Release --target osgVerse_Game_TideWater
 
 # 跑（不需要地形资产，会自动生成）
 .\run_tidewater.ps1 -Res 1600x900 --shot D:\tmp\frame.bmp
 
 # 生成结果与标准答案比对
-.\osgverse\applications\tidewater_demo\tools\gen_check.exe
+.\applications\game_tidewater\tools\gen_check.exe
 ```
 
 ## 5. 下一步（按收益排序）

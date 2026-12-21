@@ -4,13 +4,13 @@
 >
 > Scope **M0–M2**: reference assets and a trustworthy parity baseline, the main visuals, systems/atmosphere, app shell and player interaction. **M3 game layer is out of scope** (fishing loop, trading, save, inventory, minimap); the **NPC vendor is not implemented**.
 
-**Current delivery: Wave 16** (2026-12-20, see "Latest" below) · final exe **15:35:35 / 3,435,008 B / sha256 `1CA9F6FB…90A4F64B`** · QA §21: **0 regressions / 3 improved (aerial, night-beach, night-village) / 17 within tolerance** across 20 cameras.
+**Current delivery: Wave 16** (2026-12-20, see "Latest" below) · final exe **15:35:35 / 3,435,008 B / sha256 `1CA9F6FB…90A4F64B`** · QA §21: **0 regressions / 3 improved (aerial, night-beach, night-village) / 17 within tolerance** across 20 cameras. **Synced to upstream master `7dec046a` on 2026-12-21** (new exe `17:28:35 / 3,437,568 B / 865237AB…`; 20-camera re-run identical within tolerance).
 
 | | |
 |---|---|
-| **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full worktree + Chinese README / gallery / tools |
+| **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full fork worktree (same root layout as upstream) + Chinese README / gallery / promo / tools |
 | **GitHub (port overlay + docs/media only)** | <https://github.com/WmjXiaoJun/tidewater-osg> — runtime asset zip in Releases |
-| **Upstream osgVerse** | PR #36 merged (Wave 14); base master `f524d9a0`; demo at `applications/game_tidewater/` |
+| **Upstream osgVerse** | base master `7dec046a` (fetched 2026-12-21); PR #36 (Wave 14) merged; port at `applications/game_tidewater/`, new PR for Wave 16/17 |
 | **Acceptance / reports** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§21; [`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
@@ -65,6 +65,14 @@ All full-size stills and Wave 12–16 comparisons: [`docs/fidelity/media/screens
 - **Interaction wrap-up (ux7)**: **Esc root cause** = OSG Viewer's `_keyEventSetsDone` defaults to Esc → main loop exits (not a lost key); `viewer.setKeyEventSetsDone(0)` (WM_CLOSE/QUIT still exit) → synthetic and real-key Esc followed by T/H/Tab works (403–566 frames); start screen Esc no longer exits; `TW_PANELSHOT_EXIT` no longer reports FAIL (27 PNGs, exit 0); settings clamp/reject invalid values (999×999 rejected → default window; FOV 250→90, sens 99→2.5, env too); `TW_SHELL_FORCE_DUMP=1` gives HUD=0 a screenshot; `audio_drive` voice differences are mixer timing noise (event sequence identical; board/drive CSVs still byte-identical to W15); **a clean checkout with no gen_cache reproduces the 960 hash** (generation is deterministic and byte-identical to the shipped cache).
 - **Known residues**: beach SSIM 0.8046 (target 0.806 not reached); white-band right still bright, curl/tube not built, bottom foam/wet mirror untouched; tLowSun 27.56 and swashAbove 30.45 unchanged; night-pier SSIM −0.0011, night-beach SSIM −0.0042 (tilt trade-off, within tolerance); `-View village` 960×540 canopy pixels jitter by 150–220 px occasionally (pre-existing; still jitters with `TW_TAA=0`); aerial deep-water G/B low.
 
+## Upstream sync + layout alignment (2026-12-21)
+
+- Pulled the latest `xarray/osgverse` master `7dec046a` (182 files of upstream changes since `f524d9a0`). The only overlap on the Tidewater side was `applications/game_tidewater/shaderlib.inc`, where the very long GLSL string is now split into `std::string` chunks; merged it while keeping the Wave 15 `twFog` fix.
+- **Repository layout now matches upstream at the root**: the old `osgverse/` wrapper is gone — the root is the upstream osgVerse tree (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `pipeline/`, `plugins/`, `tools/`, `helpers/` …) plus our README/gallery/promo/docs. Build with `cmake -S . -B build`; the exe is `build/bin/osgVerse_Game_TideWater.exe`.
+- Rebuilt on `7dec046a`: **exe 17:28:35 / 3,437,568 B / sha256 `865237AB…B4422474`**; shader tree unchanged `2CB33B34…`; **960×540 hash still `3E36507A…`**; **20-camera re-run: 18/20 identical to Wave 16**, the rest night-beach 33.58→33.61/0.6569→0.6566 and night-pier 36.54→36.47/0.5076→0.5072 (within tolerance) → upstream changes do not affect the port's visuals.
+- gitee `tidewater` is now the fork root layout (still a single branch); the PR branch (`tidewater-wave17`) contains only the code/tools/report delta against upstream (no root README, media or promo).
+- Also added the **showcase video** `docs/fidelity/media/promo/tidewater_promo_1080p60.mp4` (64.4 s / 1080p60 / stereo) and `tools/promo/`; see Videos above and `docs/fidelity/README.md` §22.
+
 <details>
 <summary><b>Wave 15 (2026-12-17)</b>: synced to upstream f524d9a0; night-haze fix (night-village SSIM 0.6493→0.8481), canopy tone, coast band tone, Joe/arch details, walker GL OOM fix, settings persistence, Chinese F1</summary>
 
@@ -88,38 +96,38 @@ All full-size stills and Wave 12–16 comparisons: [`docs/fidelity/media/screens
 
 ### Layout & branches
 
-**gitee keeps ONE branch, `tidewater`** (default): the full worktree `osgverse/` (= upstream `xarray/osgverse` master `f524d9a0` + the port) plus the Chinese README/gallery, `tools/`, `docs/`, `refshots/`. Old branches and per-Wave history were cleaned up (single root commit + local follow-ups).
+**gitee keeps ONE branch, `tidewater`** (default): the full **fork worktree**, root layout identical to upstream `xarray/osgverse` (`applications/`, `assets/`, `pipeline/`, `tools/`, `helpers/` …, synced to master `7dec046a`) + the port + Chinese README/gallery/promo + `docs/`, `refshots/`. Old branches and per-Wave history were cleaned up (single root commit + follow-ups).
 
-**The GitHub repo is the port-only overlay (new layout, no `osgverse/` prefix)**: `applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`, root README/NOTICE/PLAN. To overlay onto an osgVerse worktree (≥ `f524d9a0`), copy `applications/game_tidewater`, `assets/shaders/tidewater`, `tools/`, `run_tidewater.ps1` to the worktree root; `tools/build.ps1` auto-detects the upstream layout (`TW_BUILD_DIR` optional; set `OSG_ROOT` for the first auto-configure).
+**The GitHub repo is the port-only overlay**: `applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`, root README/NOTICE/PLAN (no engine or `reference/`). To overlay onto an osgVerse worktree (≥ `7dec046a`), copy `applications/game_tidewater`, `assets/shaders/tidewater`, `tools/`, `run_tidewater.ps1` to the worktree root; `tools/build.ps1` auto-detects the upstream layout (`TW_BUILD_DIR` optional; set `OSG_ROOT` or provide `build/sdk` for the first auto-configure).
 
 ```powershell
-# A: gitee full worktree (engine snapshot + port + Chinese README/tools/docs/reference stills)
+# A: gitee full fork worktree (upstream osgVerse tree at root + port + Chinese README/tools/docs/reference stills)
 git clone -b tidewater https://gitee.com/XiaoXiaowj/osgverse.git tidewater
 cd tidewater
 # install OSG 3.6.5 at build/sdk, or point -DOSG_ROOT below at your own OSG
 
-# B: GitHub overlay onto your own osgVerse worktree (>= f524d9a0)
+# B: GitHub overlay onto your own osgVerse worktree (>= 7dec046a)
 #   applications/game_tidewater, assets/shaders/tidewater, tools/, run_tidewater.ps1 -> worktree root
 ```
 
 ### Build
 
 ```powershell
-cmake -S osgverse -B build/verse -G "Visual Studio 18 2026" -A x64 `
-      -DCMAKE_INSTALL_PREFIX="$PWD/build/verse/sdk" -DOSG_ROOT="$PWD/build/sdk" `
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+      -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk-install" -DOSG_ROOT="$PWD/build/sdk" `
       -DVERSE_BUILD_WITH_QT=OFF -DVERSE_BUILD_WITH_CUDA=OFF
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
-# BUILD OK exe=... build\verse\bin\osgVerse_Game_TideWater.exe
+# BUILD OK exe=... build\bin\osgVerse_Game_TideWater.exe
 ```
 
-`tools/build.ps1` syncs `osgverse/assets/shaders/tidewater/*` into `build/verse/shaders/tidewater/` and builds `osgVerse_Game_TideWater`; CMake automatically depends on the `osgdb_verse_mesh` plugin (14 scanned props load via `.obj.verse_mesh`), so building the app alone no longer leaves the props unloaded. `-SyncOnly` syncs shaders only. `tools/shot.ps1` sets `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH` (OSG 3.6.5 plugins + `<exe>/osgPlugins-*`). Details: `applications/game_tidewater/README.md`, [`tools/README.md`](tools/README.md).
+`tools/build.ps1` syncs `assets/shaders/tidewater/*` into `build/shaders/tidewater/` and builds `osgVerse_Game_TideWater` (`build/bin/`); CMake automatically depends on the `osgdb_verse_mesh` plugin (14 scanned props load via `.obj.verse_mesh`), so building the app alone no longer leaves the props unloaded. `-SyncOnly` syncs shaders only. `tools/shot.ps1` sets `TW_RES` / `TW_ASSET_DIR` / `OSG_LIBRARY_PATH` (OSG 3.6.5 plugins + `<exe>/osgPlugins-*`). Details: `applications/game_tidewater/README.md`, [`tools/README.md`](tools/README.md).
 
 ### Runtime assets (not committed)
 
 ~**125 MiB** (audio 54, village maps 32.5, props 29.1, whale 7.3, cloud shape 1, keyart 0.8 MiB; GitHub Release zip ≈ 76 MB). Three ways:
 
 1. **First-launch auto download/convert**: `applications/game_tidewater/download_assets.py` is invoked when assets are missing (Python 3 + ffmpeg; `TW_PYTHON`/`FFMPEG`; `TW_TIDEWATER_SOURCE` points at a local reference checkout to skip download), writing to `<exe_dir>/../tidewater`.
-2. **Full worktree / Release zip**: already present under `osgverse/applications/game_tidewater/assets/`; or grab `tidewater-assets-v0.1.0.zip` from GitHub Releases and extract there.
+2. **Full worktree / Release zip**: already present under `applications/game_tidewater/assets/`; or grab `tidewater-assets-v0.1.0.zip` from GitHub Releases and extract there.
 3. **Regenerate**: `tools/assets/*.mjs` (`convert_audio.mjs`, `convert_audio_events.mjs`, `extract_cloudshape.mjs`, `make_whale_assets.mjs`, `repack_props.mjs`, `ui_keyart.mjs`, `bake_village_maps.mjs`). See `applications/game_tidewater/assets/MANIFEST.md`; other geometry/textures are generated at runtime into `gen_cache/`.
 
 ### Run
@@ -127,10 +135,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 ```powershell
 .\run_tidewater.ps1 -Res 1600x900      # windowed 1600×900 (1280x720 / 1920x1080 / 2400x1350 too)
 .\run_tidewater.ps1 -Fullscreen        # borderless fullscreen 2560×1440 (F11 / Alt+Enter instant toggle)
-# direct: .\build\verse\bin\osgVerse_Game_TideWater.exe
+# direct: .\build\bin\osgVerse_Game_TideWater.exe
 ```
 
-A full worktree sets `TW_ASSET_DIR=osgverse\applications\game_tidewater\assets` automatically; an upstream-layout tree without assets auto-downloads to `<exe_dir>/../tidewater`; override with `TW_ASSET_DIR`. Interactive output is fixed at 2560×1440 (scene 2048×1152 at rs0.8).
+A full worktree sets `TW_ASSET_DIR=applications\game_tidewater\assets` automatically; an upstream-layout tree without assets auto-downloads to `<exe_dir>/../tidewater`; override with `TW_ASSET_DIR`. Interactive output is fixed at 2560×1440 (scene 2048×1152 at rs0.8).
 
 ### Controls
 
@@ -204,10 +212,10 @@ README.md / README.en.md          Chinese / English overview (this file)
 LICENSE / NOTICE.md               MIT + credits / third-party notices
 RUN.md / TIDEWATER_FIDELITY_PLAN.md   runbook and M0–M2 fidelity plan
 docs/fidelity/                    audit/work-package reports, QA acceptance (m2/acceptance.md §0–§21), media/
-osgverse/applications/game_tidewater/   the port (tidewater_main.cpp + *.inc + gen/ + download_assets.py + tools/*_check.cpp)
-osgverse/assets/shaders/tidewater/      85 GLSL files
-osgverse/helpers/docs/fidelity/         upstream-PR report copies (md synced with docs/fidelity)
-osgverse/                         upstream xarray/osgverse master f524d9a0 + the port
+applications/game_tidewater/        the port (tidewater_main.cpp + *.inc + gen/ + download_assets.py + tools/*_check.cpp)
+assets/shaders/tidewater/          85 GLSL files
+helpers/docs/fidelity/             upstream-PR report copies (md synced with docs/fidelity)
+(everything else at root)        upstream xarray/osgverse master 7dec046a (applications/, assets/, pipeline/, plugins/, tools/, helpers/ ...) + the port
 tools/                            build.ps1 / shot.ps1 / assets / ref_capture / opensource
 refshots/                         reference stills (JPEG baseline)
 ```
@@ -221,9 +229,9 @@ refshots/                         reference stills (JPEG baseline)
 
 ## Open-source scope
 
-- **gitee**: <https://gitee.com/XiaoXiaowj/osgverse> — the only maintained branch `tidewater` (default; full worktree + Chinese README/gallery, images as absolute Gitee raw URLs).
-- **GitHub**: <https://github.com/WmjXiaoJun/tidewater-osg> — port-only overlay (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`) + asset zip in Releases; no `reference/`, runtime assets, or osgVerse/OSG engine.
-- **Upstream**: PR #36 merged into `xarray/osgverse` (Wave 14); Wave 15/16 residuals live on gitee `tidewater` and can be submitted upstream when needed (no more long-lived branches).
+- **gitee**: <https://gitee.com/XiaoXiaowj/osgverse> — the only maintained branch `tidewater` (default; full fork worktree + Chinese README/gallery/promo, images as absolute Gitee raw URLs).
+- **GitHub**: <https://github.com/WmjXiaoJun/tidewater-osg> — port-only overlay (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`, promo) + asset zip in Releases; no `reference/`, runtime assets, or osgVerse/OSG engine.
+- **Upstream**: PR #36 merged into `xarray/osgverse` (Wave 14); current base synced to latest master `7dec046a` (2026-12-21); Wave 15/16 changes are submitted via a temporary PR branch (deleted once merged/closed); `tidewater` stays the single long-lived showcase branch.
 - Reference project: <https://github.com/dgreenheck/tidewater> (MIT).
 
 ## License & credits
