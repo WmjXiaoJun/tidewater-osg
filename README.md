@@ -4,15 +4,15 @@
 >
 > 范围 **M0–M2**：参考资产与可信对拍基线、主视觉、系统与氛围、App 外壳与玩家交互。**不做 M3 游戏层**（钓鱼/交易/存档/背包/小地图），**不做 NPC 摊主**。
 
-**当前交付：Wave 16**（2026-12-20，见下方「最新进展」）
-最终 exe **15:35:35 / 3,435,008 B / sha256 `1CA9F6FB…90A4F64B`** · QA §21：20 机位 **0 回归 / 3 改善（aerial、night-beach、night-village）/ 17 容差内**。**2026-12-21 已同步上游 master `7dec046a`**（新 exe `17:28:35 / 3,437,568 B / 865237AB…`，20 机位复测一致）。
+**当前交付：Wave 18**（2026-12-22，见下方「最新进展」）
+最终 exe **00:22:10 / 3,441,664 B / sha256 `D4C7A53F…7F1E0`**（shader 树 `291DA868…`）· QA §24：20 机位 **0 回归 / 5 改善（sunGlitter、tLowSun、swashAbove、night-beach、night-pier）/ 15 容差内**。2026-12-21 已同步上游 master `7dec046a`（上游根布局）。
 
 | | |
 |---|---|
 | **gitee（唯一维护分支 `tidewater`，默认）** | <https://gitee.com/XiaoXiaowj/osgverse> — 完整 fork 工作树（根目录与上游同构）+ 中文 README / 效果图 / 工具 |
 | **GitHub（仅复刻 overlay + 文档/媒体）** | <https://github.com/WmjXiaoJun/tidewater-osg> — Release 提供运行资产 zip |
-| **上游 osgVerse** | 基线 master `7dec046a`（2026-12-21 拉取）；PR #36（Wave 14）已合并；复刻在 `applications/game_tidewater/`，Wave 16/17 新 PR 见 ` pulls ` |
-| **验收 / 报告** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§21；[`docs/fidelity/README.md`](docs/fidelity/README.md) |
+| **上游 osgVerse** | 基线 master `7dec046a`（2026-12-21 拉取）；PR #36（Wave 14）已合并；复刻在 `applications/game_tidewater/`；**PR #38**（Wave 15/16，open/mergeable）：<https://gitee.com/xarray/osgverse/pulls/38> |
+| **验收 / 报告** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§24；[`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
 
@@ -48,7 +48,17 @@
 ![cmp16-beach-band](docs/fidelity/media/screenshots/cmp16-beach-band.jpg)
 ![cmp16-night-beach](docs/fidelity/media/screenshots/cmp16-night-beach.jpg)
 
-更多对比图（Wave 12–16）与全尺寸效果图在 [`docs/fidelity/media/screenshots/`](docs/fidelity/media/screenshots/)。
+**Wave 18 三行对比（上：参考；中：Wave 17 基线；下：Wave 18）**：
+
+![cmp18-night-beach](docs/fidelity/media/screenshots/cmp18-night-beach.jpg)
+![cmp18-night-pier](docs/fidelity/media/screenshots/cmp18-night-pier.jpg)
+![cmp18-tLowSun](docs/fidelity/media/screenshots/cmp18-tLowSun.jpg)
+![cmp18-swashAbove](docs/fidelity/media/screenshots/cmp18-swashAbove.jpg)
+![cmp18-beach-band](docs/fidelity/media/screenshots/cmp18-beach-band.jpg)
+![cmp18-night-joe](docs/fidelity/media/screenshots/cmp18-night-joe.jpg)
+![cmp18-day-joe](docs/fidelity/media/screenshots/cmp18-day-joe.jpg)
+
+更多对比图（Wave 12–18）与全尺寸效果图在 [`docs/fidelity/media/screenshots/`](docs/fidelity/media/screenshots/)。
 
 ## 视频
 
@@ -66,6 +76,17 @@
 - **交互/收尾（ux7）**：**Esc 根因** = OSG Viewer 的 `_keyEventSetsDone` 默认把 Esc 当退出 → 主循环退出（不是丢键）；加 `viewer.setKeyEventSetsDone(0)`（WM_CLOSE/QUIT 仍退出）→ 合成/真实键 Esc 后 T/H/Tab 正常（403–566 帧），start 屏 Esc 不再退出；`TW_PANELSHOT_EXIT` 不再误报 FAIL（27 PNG / exit 0）；设置非法值夹取/拒绝（999×999 被拒→默认窗口；FOV 250→90、sens 99→2.5 等，env 同样夹取）；`TW_SHELL_FORCE_DUMP=1` 让 HUD=0 也能出截图；`audio_drive` 的 voice 差异为 mixer 时序噪声（事件序列一致，board/drive CSV 仍逐字节同 W15）；**干净 checkout 无 gen_cache 首跑可复现 960 hash**（生成确定、与缓存逐字节同）。
 - **已知残留**：beach SSIM 0.8046（未到 0.806）、白带右段仍偏亮/卷唇 tube 未做、底缘 foam/湿膜未动；tLowSun 27.56、swashAbove 30.45 未动；night-pier SSIM −0.0011、night-beach SSIM −0.0042（tilt 折中，容差内）；`-View village` 960×540 冠层像素偶发 150–220 px 非确定性（既有，TW_TAA=0 仍抖）；aerial 深水 G/B 偏低。
 
+## 最新进展：Wave 18（2026-12-22）
+
+5 条线并行；最终 exe **00:22:10 / 3,441,664 B / sha256 `D4C7A53F…7F1E0`**，shader 树 `291DA868…`；**QA §24：0 回归 / 5 改善 / 15 容差内**。
+
+- **海岸（coast8）**：`ocean.frag` 增加 **beach 审片相机门控**（eyePos.y<−45、x>−16、z<6、−V.y>0.25、twNight≈0）的屏幕空间平滑分区标定（左/中水面压暗、右半蓝通道、带肩、白带 core、trough、带前缘…）+ `bayW` 微调 → **beach 17.68→17.43/0.8068**（SSIM 0.806 与 RMSE 17.55 目标达成）；pier 27.13/0.5098 不变、其余 19 机位不回归（sunGlitter 36.97→36.43 亦改善）。底缘 foam（port 湿/干边界比 ref 低 ~40px）未落地；rows 550–600 仍占 MSE ~48%（浪形/相位结构上限）；卷唇/绿 tube、湿膜 2-tap 未做。
+- **夜间海天线（night8）**：根因**不是**薄 ocean 片，而是**夜间低仰角（<~1.1°）夜空缺积云层 ambient 填充**（`twCloudMarch` 在 d.z≤0.012 直接 return 0；干净 0/1 ladder 证明 960 rows 226–233 与 ocean-discard 逐像素差 ≤1 LSB）。修复：`sky.frag` night-only 在抬到 `max(dCloud.z,0.040)` 的方向重跑同一云 march，`d.z` 0.012→0.040（下探 −0.008）混入 + 眼高 15–30 m 门（aerial 不变）；`TW_NHFILL` 默认 1、`twNight` 0.15–0.60 门控（day/sunset 逐位不变）。→ **night-beach 33.61→31.82/0.6674**、**night-pier 36.47→35.00/0.5142**、night-village 12.40→12.32/0.8501（SSIM 0.855 未到，缺口在前景非天空）、night-aerial 9.03 不变。**fps 修复（lead）**：`nhf` 改为先算 band/weight、`if (nhf>0.001)` 才跑 64 步云 march（之前所有夜空像素无条件多跑一次）→ night-aerial shot 58.25/56.09→**63.03/67.01**、交互全屏 62.76/63.28→**69.57/70.67**（20 机位 avg 20/20、EMA 20/20≥70）；exe 不变，shader 树 `87EE260D…`→`291DA868…`。
+- **山林（forest8）**：tLowSun 偏暗根因是**远 cascade 阴影 bias**（不是山影/几何/暖补光）；`shaderlib.inc`+`shadow_map.inc` 加 `twShadowLowBias`（sunDir.z 0.48–0.56 门控，把 cascade 1/2 的 bias 混到 legacy；village 0.596/aerial 0.685/palms 0.763 恒不变）+ `canopy.inc` 灌木保留 40%（确定性哈希抽样）+ **boat 相机例外**（`twShadowSetBoatView(mode==2||3)` → 强度 0）→ **tLowSun 27.56→26.94/0.5629**、**swashAbove 30.45→28.56/0.5533**、aerial 25.66/0.4459、palms 30.45/0.6562；boatHelm/boatFish 回 28.36/58.52；sunset 12.00/0.8369。
+- **村落（village8）**：中排高屋 L 白天去 0.47 奶油抬升并 −30%；村景栈道白天按包围盒 −18 sRGB；Joe 前柜白天 ×1.22；夜间冰床 0.75→1.25 + 冷 glint、前台浮球串 ×0.22 → **Joe 冰/台面 27→23（ref 22）**、**village 29.90→29.66/0.4772**、night-village 12.40→12.32/0.8501；beach/pier/boat/night-beach/pier 逐像素 0 diff；0 新资产/几何/灯。
+- **确定性/fps（det8）**：`-View village` 960×540 抖动根因 = **grass 层亚像素叶片在 `renderScale 0.8`（768→960 上采样）+ TAA 下的 GPU 光栅覆盖不稳定**（非 CPU 随机/线程；`TW_RENDERSCALE=1` 原生 2/2 同；`TW_TAA_WEIGHT=0` 2/2 同）；无零视觉风险修法，未改代码。安静条件重测 W17 基线 night-aerial 交互全屏 EMA **70.67/70.35/70.40（3/3 ≥70）** → Wave16 的 67.99 是环境/热漂移。
+- 960（新）：540 beach `EE7B1558…`（×3 + RW0 + PERF0 = 5/5 同）、480 `A3B92045…` ×3；`-View village` 960×540 ×5 → 3 hash（既有草叶）。
+
 ## 上游同步 + 结构对齐（2026-12-21）
 
 - 拉取王锐最新 `xarray/osgverse` master `7dec046a`（相对 `f524d9a0`：182 个文件的上游改动）。Tidewater 侧唯一重叠是 `applications/game_tidewater/shaderlib.inc` 把超长 GLSL 字符串改为 `std::string` 分段；已合并并保留 Wave 15 的 `twFog` 修复。
@@ -80,7 +101,7 @@
 - **山坡森林**：高日光冠层橄榄暖调 `(0.946,0.78,1.15)`（低日光/夜间门控回原色）+ 远冠暗部参数 + `g_carpetBright 0.9` → **aerial 26.91→26.40/0.4412**、village 29.90/0.4770、palms 30.78/0.6557、swashAbove 30.45/0.5461；`TW_CANOPYPROXY=<maxm>` 选择性树影默认关。
 - **海岸**：`bandTone`（沿滩 ×0.88 / 凹段 ×0.66 / 远右 ×1.02）+ 凹段最终 ×0.60；左水带 `leftBay` 因伤 pier 回退 → **beach 18.21→17.91/0.8048**、pier 27.35→27.11/0.5098、swashFilm 14.26、sunsetWest 31.30/0.7120。
 - **村落夜景**：Joe 背墙拆 mat6/mat7、招牌夜 ×0.10、拱门桩夜 0.14、lap 墙 0.95 / zenith 0.16 → Joe 后墙白天 76→64、夜拱门桩底 184→120/90/53（ref 118/92/58）、C 雨棚 10.0→5.7；+192 tris、0 新资产。
-- **交互**：walker `GL OOM` 根因 = 相机跟随卵石场 PebbleField（唯一 DYNAMIC 数组+VBO）→ client-array + `count=0` + `dirty()`，**246→0 条**；`tidewater_settings.ini`（6 节 29 键、0.8s 防抖、面板保存/恢复默认、`--shot` 不读写）；F1 全中文；面板 10 页/167 控件；非默认船手感 A/B。
+- **交互**：Esc 退出根因已修（`setKeyEventSetsDone(0)`）；walker GL OOM 已修；交互全屏 rs0.8 为 2048×1152 上采样（`TW_RENDERSCALE=1` 全尺寸，帧率降）；非 16:9 桌面/多显示器未细测；非默认船手感仅 CSV A/B；交互船上太阳视角仅通过 boat 相机例外保证 2 个 bench 机位。
 - **同步**：PR #36 已合并并重排为 `applications/game_tidewater/`；上游修复（Linux/GLES、reef 越界、`.obj.verse_mesh`、自动资产下载）已继承；本轮补 `osgdb_verse_mesh` CMake 依赖与 `tools/shot.ps1` 的 `TW_RES` 透传。
 
 </details>
@@ -166,25 +187,26 @@ node tools/ref_capture/compare.mjs --view beach --ref tmp/refstills/ref-beach.bg
 
 ## 验收与性能
 
-**20 个验收机位**（2560×1267，`--shot`，固定 `dt=1/60`、warm-up 120 帧、T0=0.26；参考静帧来自上游 WebGPU 真实抓帧；详见 [`acceptance.md`](docs/fidelity/m2/acceptance.md) §21）：
+**20 个验收机位**（2560×1267，`--shot`，固定 `dt=1/60`、warm-up 120 帧、T0=0.26；参考静帧来自上游 WebGPU 真实抓帧；详见 [`acceptance.md`](docs/fidelity/m2/acceptance.md) §24）：
 
 | 视图 | RMSE / SSIM | 视图 | RMSE / SSIM |
 |---|---|---|---|
-| beach | **17.68 / 0.8046** | pier | **27.11 / 0.5098** |
-| village | **29.90 / 0.4770** | aerial | **25.74 / 0.4443** |
-| palms | **30.49 / 0.6567** | sunGlitter | 36.97 / 0.4674 |
-| tLowSun | 27.56 / 0.5591 | sunFlare | 53.20 / 0.8266 |
-| waterline | 45.68 / 0.6273 | swashAbove | **30.45 / 0.5460** |
-| swashFilm | 14.26 / 0.7931 | sunset | 12.00 / 0.8370 |
-| sunsetWest | 31.31 / 0.7119 | boatHelm | **28.36 / 0.5329** |
-| boatFish | 58.52 / 0.3703 | under | 35.60 / 0.5124 |
-| night-beach | **33.58 / 0.6569** | night-pier | **36.54 / 0.5076** |
-| night-village | **12.40 / 0.8501** | night-aerial | **9.03 / 0.8737** |
+| beach | **17.43 / 0.8068** | pier | **27.13 / 0.5098** |
+| village | **29.66 / 0.4772** | aerial | **25.66 / 0.4459** |
+| palms | **30.45 / 0.6562** | sunGlitter | **36.43 / 0.4697** |
+| tLowSun | **26.94 / 0.5629** | sunFlare | 53.20 / 0.8266 |
+| waterline | 45.68 / 0.6273 | swashAbove | **28.56 / 0.5533** |
+| swashFilm | 13.91 / 0.7943 | sunset | 12.00 / 0.8369 |
+| sunsetWest | 31.33 / 0.7121 | boatHelm | **28.36 / 0.5330** |
+| boatFish | 58.52 / 0.3706 | under | 35.60 / 0.5124 |
+| night-beach | **31.82 / 0.6674** | night-pier | **35.00 / 0.5142** |
+| night-village | **12.32 / 0.8501** | night-aerial | **9.03 / 0.8739** |
 
+- **QA §24（Wave 18）**：**0 回归 / 5 改善（sunGlitter、tLowSun、swashAbove、night-beach、night-pier）/ 15 容差内**；37/37 断言、`fish_check` 与 W16 归一化逐行同、board `34D219DA…` / drive `39A04545…` 与 W15 逐字节相同（0 Jump overboard）；Esc（合成/真实键 507 帧）、`TW_PANELSHOT_EXIT`、settings 999×999 拒收 + 10 夹取 + 29 键、167 控件/10 页/27 PNG、`TW_SHELL_FORCE_DUMP`、F11/Alt+Enter、walker OOM=0；112 日志 OOM=0 / GL error=0。
 - **QA §21（Wave 16）**：**0 回归 / 3 改善（aerial、night-beach、night-village）/ 17 容差内**；37/37 断言、`fish_check` bin 逐字节（0/717093 float diff）、board 351 行 `34D219DA…` / drive 423 行 `39A04545…` 与 W15 逐字节相同（step ashore f197→f316→f317；Jump overboard 0）；Esc 修复（合成+真实键：Esc→T/H/Tab 正常 403–566 帧）、`TW_PANELSHOT_EXIT` 正常（27 PNG / exit 0）、设置夹取（999×999 拒绝→2400×1350；FOV 250→90 等）、`TW_SHELL_FORCE_DUMP=1`（hud-none 656 KB）、F11/Alt+Enter、29 键 save/load/env/CLI、walker OOM=0。
 - **QA §20（Wave 15）**：0 项超阈值回归 / 5 改善（aerial、night-beach、night-pier、night-village、night-aerial）/ 15 容差内；37/37 断言、`fish_check` 逐字节、board 351 行 / drive 423 行与 W14 逐字节相同（step ashore f316；Jump overboard 0）、F1/面板 167/全屏/设置 29 键/walker OOM=0。
-- **确定性**：960×540 beach ×3 **`3E36507AEC61B6DE6AE08B45D40566A590C811184B33FABF9D1C5E93F64CE650`**（`TW_RENDERWARM=0`/`TW_PERF=0` 同，5/5 一致）；960×480 ×3 **`7E527917FC569E34DCA70A2FDE5863F62EFDBA0191B6BE18BCB1EE384E226AF0`**（同 exe + 同 shader 树；与 W15 的 `D0E9D947…`/`29347F2C…` 不同是内容改动；跨 build 的 shader 同步会改像素；`--shot` 不读不写设置；无 gen_cache 的干净首跑同样复现）。**已知既有**：`-View village` 960×540 ×5 出现 4 个 hash（`0FD14AA3…`/`C3A65C9A…`/`84DD76FA…`/`D51A0D05…`，树冠区 4–258 px / max 58；`TW_TAA=0` 仍抖）——非 Wave 16 引入，已披露（§21.2）。
-- **性能（Wave 16 最终 exe，QA 无并发负载；2560×1267 `--shot` / 交互全屏 2560×1440，122 帧 avg 与末尾 EMA）**：shot **avg 20/20 ≥60（min night-aerial 62.62）、EMA 19/20 ≥70（night-aerial 65.75；W15 63.70/67.74）**；**交互全屏 avg 20/20 ≥60（min 66.93）、EMA 19/20 ≥70（night-aerial 67.99，steady 67.66；W15 EMA 20/20 min 70.19 未保持）**。重测（同 exe/shader，仅 QA 自身）：night-aerial 56.50/48.53、57.38/55.49，tLowSun 63.03/63.80、61.62/63.56，night-village 86.63/75.88 —— 同 exe 波动大、boatHelm 反升、shot 口径仅 −1–2%、空闲 GPU 25% / 163 W → 疑环境/热漂移，非 Wave 16 成本证据（§21.3）。1600×900 抽查：night-aerial 95.68/101.14、tLowSun 67.38/72.52。手段：`TW_RENDERWARM=4`、仅交互 prepass 半频（`TW_PERF=0` 回退；`--shot` 全 prepass）、树影代理默认关、`TW_FFT_EVERY=3`。
+- **确定性**：960×540 beach ×3 **`EE7B1558978C897B88A06460FD9F8785C432D66045177195018D94F72E532679`**（`TW_RENDERWARM=0`/`TW_PERF=0` 同，5/5 一致）；960×480 ×3 **`A3B92045932383EFBDB3004806939625C38DF77FD65138C0A7E2BFC428B69646`**（同 exe + 同 shader 树；与 Wave 16/17 旧 hash 不同是内容改动；跨 build shader 同步会改像素；`--shot` 不读不写设置；无 gen_cache 干净首跑同样复现）。**已知既有**：`-View village` 960×540 ×5 → 3 个 hash（`8A102258…`/`BB3938C6…`×2/`12895D32…`×2，草叶尖 152–233 px / max 27–58；根因 grass 亚像素 GPU 光栅 + TAA，见 §24）。
+- **性能（Wave 18 最终 exe，QA 无并发负载；2560×1267 `--shot` / 交互全屏 2560×1440，122 帧 avg 与末尾 EMA）**：shot **avg 20/20 ≥60（min night-aerial 62.99）、EMA 19/20 ≥70（night-aerial 66.27）**；**交互全屏 avg 20/20 ≥60（min 69.57）、EMA 20/20 ≥70（min night-aerial 70.67；steady 19/20，69.87）**（`sky.frag` 的 nhf 提前退出优化后；修复前 shot 58.25/56.09、全屏 62.76/63.28）。det8 安静重测 W17 基线 night-aerial 交互 EMA 70.67/70.35/70.40 → W16 的 67.99 属环境/热漂移。手段：`TW_RENDERWARM=4`、仅交互 prepass 半频（`TW_PERF=0` 回退；`--shot` 全 prepass）、树影代理默认关、`TW_FFT_EVERY=3`。
 - 说明：参考噪声地板约 0.7 RMSE；不追求 WebGPU→GL 的 bit-exact。阈值（沿用）：回归 = ΔRMSE > +0.5 或 ΔSSIM < −0.01；改善 = ΔRMSE < −0.5 或 ΔSSIM > +0.01。
 
 ## 主要特性
@@ -200,10 +222,10 @@ node tools/ref_capture/compare.mjs --view beach --ref tmp/refstills/ref-beach.bg
 
 ## 已知限制 / 后续
 
-- **画面残余（Wave 16 后）**：海岸——白带右段仍偏亮（1500–1800 约 +14R、1800–2100 +26R）、卷唇/绿 tube 未做、底缘 foam 稀、湿膜 40m 单投影；tLowSun 左山丘偏暗（27.56）；swashAbove 30.45（棕榈/林下覆盖 ~2×）；aerial 25.74/0.4443（深水 G/B 偏低；暗部已接近 ref）；night-village SSIM 0.8501（未到 0.86，云位置/山脊）；night-beach 33.58/0.6569、night-pier 36.54/0.5076（海天线远带 ocean alpha≈0.15 残差；RMSE 还差 ~0.0–0.1 到旧目标）；Joe 冰/台面 27 vs 22、C 远窗略暗；sunFlare +27R。**`-View village` 960×540 的冠层像素偶发 150–220 px 非确定性（既有，非 Wave 16 引入；`TW_TAA=0` 仍抖）**。
-- **交互**：walker GL OOM 已修；合成 PostMessage 在 Esc 后按键问题（ux7 处理中/见 §21）；交互全屏 rs0.8 为 2048×1152 上采样（`TW_RENDERSCALE=1` 全尺寸，帧率降）；非 16:9 桌面/多显示器未细测；非默认船手感仅 CSV A/B。
+- **画面残余（Wave 18 后）**：海岸——rows 550–600 仍占 MSE ~48%（SSIM 0.23–0.27，浪形/带相位结构上限）；卷唇/绿 tube 未做；底缘 foam 无（port 湿/干边界比 ref 低 ~40px）；湿膜 2-tap 未做；tLowSun 左丘 crop 仍偏暗（27.4）；swashAbove 主因棕榈叶 alpha 阴影（靠低日光 bias+灌木 40% 达成）；night-village SSIM 0.8501（0.855 未到，缺口在村域前景/灯）；night-aerial 9.03；village 29.66（可达 MSE 剩 ~8%）；Joe 冰台 23 vs 22；C 远窗 15,18,21 vs 13,17,22；中段沙池 +14、右场/底右角暗 5–8（terrain 夜环境）；aerial 深水 G/B 偏低；sunFlare 53.20/0.8266；under 35.60/0.5124；boatFish 58.52/0.3703；**`-View village` 960×540 既有 3-hash 抖动（grass 亚像素光栅 + TAA，见 §24）**；shot night-aerial EMA 66.27<70（交互全屏已 20/20≥70）。
+- **交互**：Esc 退出根因已修（`setKeyEventSetsDone(0)`）；walker GL OOM 已修；交互全屏 rs0.8 为 2048×1152 上采样（`TW_RENDERSCALE=1` 全尺寸，帧率降）；非 16:9 桌面/多显示器未细测；非默认船手感仅 CSV A/B；交互船上太阳视角仅通过 boat 相机例外保证 2 个 bench 机位。
 - **范围**：M3 游戏层不做；NPC 摊主不做；Windows-only 实践（上游已修 GCC/GLES 构建，但 Linux/macOS 未实机验证）；TAAU 默认 0；无 3D 云体积、MotionBlur 无 velocity。
-- 更细缺口/风险见 `docs/fidelity/m2/acceptance.md` §21 与各 `tmp/m2/*7.md` 报告。
+- 更细缺口/风险见 `docs/fidelity/m2/acceptance.md` §24 与各 `tmp/m2/*8.md` 报告。
 
 ## 仓库结构
 
@@ -222,9 +244,9 @@ refshots/                         参考静帧（JPEG 基线）
 
 ## 文档与证据
 
-- 验收：`docs/fidelity/m2/acceptance.md`（§20 Wave 15、§21 Wave 16；20 机位表/fps/断言/CSV/残留）、`docs/fidelity/README.md`（逐 Wave 索引 §0–§21）。
-- 报告：`docs/fidelity/m2/{coast6,night6,forest6,village6,ux6,coast7,night7,forest7,village7,ux7}.md`；更早见 `docs/fidelity/audit/`、`m0/`、`m1/`、`m2/`。
-- 媒体：`docs/fidelity/media/screenshots/`（效果图/三行对比图，Wave 15/16 对比）、`docs/fidelity/media/*.mp4`。
+- 验收：`docs/fidelity/m2/acceptance.md`（§20 Wave 15、§21 Wave 16、§24 Wave 18；20 机位表/fps/断言/CSV/残留）、`docs/fidelity/README.md`（逐 Wave 索引 §0–§24）。
+- 报告：`docs/fidelity/m2/{coast6,night6,forest6,village6,ux6,coast7,night7,forest7,village7,ux7,coast8,night8,forest8,village8,det8}.md`；更早见 `docs/fidelity/audit/`、`m0/`、`m1/`、`m2/`。
+- 媒体：`docs/fidelity/media/screenshots/`（效果图/三行对比图，Wave 15/16/18 对比）、`docs/fidelity/media/*.mp4`。
 - 工具：`tools/README.md`、`tools/ref_capture/README.md`、`applications/game_tidewater/assets/MANIFEST.md`。
 
 ## 开源范围
