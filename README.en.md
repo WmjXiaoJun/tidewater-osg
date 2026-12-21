@@ -4,14 +4,14 @@
 >
 > Scope **M0–M2**: reference assets and a trustworthy parity baseline, the main visuals, systems/atmosphere, app shell and player interaction. **M3 game layer is out of scope** (fishing loop, trading, save, inventory, minimap); the **NPC vendor is not implemented**.
 
-**Current delivery: Wave 18** (2026-12-22, see "Latest" below) · final exe **00:22:10 / 3,441,664 B / sha256 `D4C7A53F…7F1E0`** (shader tree `291DA868…`) · QA §24: **0 regressions / 5 improved (sunGlitter, tLowSun, swashAbove, night-beach, night-pier) / 15 within tolerance** across 20 cameras. Synced to upstream master `7dec046a` on 2026-12-21 (upstream root layout).
+**Current delivery: Wave 19** (2026-12-22, see "Latest" below) · final exe **04:24:57 / 3,443,712 B / sha256 `D15D33DD…8AFD5E`** (shader tree `A9AF4164…`) · QA §25: **0 regressions / 10 improved / 10 within tolerance** across 20 cameras. Synced to upstream master `7dec046a` on 2026-12-21 (upstream root layout).
 
 | | |
 |---|---|
 | **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full fork worktree (same root layout as upstream) + Chinese README / gallery / tools |
 | **GitHub (port overlay + docs/media only)** | <https://github.com/WmjXiaoJun/tidewater-osg> — runtime asset zip in Releases |
 | **Upstream osgVerse** | base master `7dec046a` (fetched 2026-12-21); PR #36 (Wave 14) merged; port at `applications/game_tidewater/`; **PR #38** (Wave 15/16, open/mergeable): <https://gitee.com/xarray/osgverse/pulls/38> |
-| **Acceptance / reports** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§24; [`docs/fidelity/README.md`](docs/fidelity/README.md) |
+| **Acceptance / reports** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§25; [`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
 
@@ -57,6 +57,16 @@
 ![cmp18-night-joe](docs/fidelity/media/screenshots/cmp18-night-joe.jpg)
 ![cmp18-day-joe](docs/fidelity/media/screenshots/cmp18-day-joe.jpg)
 
+**Wave 19 triplets (top reference / middle Wave 18 baseline / bottom Wave 19)**:
+
+![cmp19-tLowSun](docs/fidelity/media/screenshots/cmp19-tLowSun.jpg)
+![cmp19-swashAbove](docs/fidelity/media/screenshots/cmp19-swashAbove.jpg)
+![cmp19-sunFlare](docs/fidelity/media/screenshots/cmp19-sunFlare.jpg)
+![cmp19-under](docs/fidelity/media/screenshots/cmp19-under.jpg)
+![cmp19-night-village](docs/fidelity/media/screenshots/cmp19-night-village.jpg)
+![cmp19-beach-band](docs/fidelity/media/screenshots/cmp19-beach-band.jpg)
+
+
 All full-size stills and Wave 12–18 comparisons: [`docs/fidelity/media/screenshots/`](docs/fidelity/media/screenshots/).
 
 ## Videos
@@ -74,6 +84,17 @@ All full-size stills and Wave 12–18 comparisons: [`docs/fidelity/media/screens
 - **Village (village7)**: Joe lamp-side wall flips its normal at night to catch the stall light (mat6 night ×3.1); mat7 split into ice bed / dark timber counter; new mat8 front counter with eave/left-end occlusion; lap wall night 2.2; stall light 7.5→6.0, arch lantern 6.0→5.2, path light 2.5→2.3 → **Joe wall 56→87 (ref 88)**, **ice/counter 41→27 (ref 22)**, Joe area 25.9→21.4, C far window 6.4→3.6; **night-village 12.40/0.8501**; day village 29.90 unchanged; no new assets/geometry/lights; colliders 120/74.
 - **Interaction wrap-up (ux7)**: **Esc root cause** = OSG Viewer's `_keyEventSetsDone` defaults to Esc → main loop exits (not a lost key); `viewer.setKeyEventSetsDone(0)` (WM_CLOSE/QUIT still exit) → synthetic and real-key Esc followed by T/H/Tab works (403–566 frames); start screen Esc no longer exits; `TW_PANELSHOT_EXIT` no longer reports FAIL (27 PNGs, exit 0); settings clamp/reject invalid values (999×999 rejected → default window; FOV 250→90, sens 99→2.5, env too); `TW_SHELL_FORCE_DUMP=1` gives HUD=0 a screenshot; `audio_drive` voice differences are mixer timing noise (event sequence identical; board/drive CSVs still byte-identical to W15); **a clean checkout with no gen_cache reproduces the 960 hash** (generation is deterministic and byte-identical to the shipped cache).
 - **Known residues**: beach SSIM 0.8046 (target 0.806 not reached); white-band right still bright, curl/tube not built, bottom foam/wet mirror untouched; tLowSun 27.56 and swashAbove 30.45 unchanged; night-pier SSIM −0.0011, night-beach SSIM −0.0042 (tilt trade-off, within tolerance); `-View village` 960×540 canopy pixels jitter by 150–220 px occasionally (pre-existing; still jitters with `TW_TAA=0`); aerial deep-water G/B low.
+
+## Latest: Wave 19 (2026-12-22)
+
+Final exe **04:24:57 / 3,443,712 B / sha256 `D15D33DD…8AFD5E`**, shader tree `A9AF4164…`; **QA §25: 0 regressions / 10 improved / 10 within tolerance**.
+
+- **Coast (coast9 → reverted)**: a beach-camera-gated screen-space “contrast compression + residual gain LUT” reached beach 16.56/0.8185, but the **C9M[416]+C9G[720] large const vec3 arrays with dynamic indexing dropped beach fps to 22–24** (other cameras normal; `TW_HIDE=ocean` restored) → **whole block reverted** to W18 `ocean.frag` (`D9F5FF03…`), beach ends at **17.03/0.8158** (no LUT cost; better than W18 17.43/0.8068; meets ≤17.2/≥0.808); fps restored. **Honest conclusion**: the surf rows 550–600 structure/phase SSIM ceiling, bottom foam, 2-tap wet mirror, curl/green tube remain unsolved; the slow LUT is archived under `tmp/m2/coast9/work/` for a texture-LUT retry.
+- **Village (village9)**: `terrain.frag` night ambient (near sand/field ×1.35, far bank ×0.65; `twNight`×low-eye gate, day bit-identical) + `wood.frag` day mat8 1.22→1.95, mat6 day 0.86→0.56, boardwalk tint with a Joe-stall exclusion box → **night-village 12.32→12.15/0.8576** (RMSE and SSIM 0.855 both met), **village 29.66→29.13/0.4788** (SSIM met); night-beach 31.79, night-pier 35.05 within tolerance; other day views bit-identical.
+- **Forest (forest9)**: palm alpha-shadow twin distance 132→**75 m** (near palms keep shadows) → **swashAbove 28.56→27.08/0.5578**; `twCloudShadow` low-sun gate (sunDir.z 0.14–0.42; night sunDir.z≤0.02 returns early unchanged) → **tLowSun 26.94→24.37/0.5706** (left-hill crop 27.48→26.68); palms 29.93/0.6585, village 29.13, beach 16.56→17.03, sunset 11.97, sunsetWest **27.48/0.7434**.
+- **Cloud cover / underwater / flare (misc9)**: cloud cover default 0.49→**0.40** (port cloud coverage 41.5% vs ref 23.0%) + night gate back to 0.49; `beauty.frag` depth gate (`smoothstep(0.35,1.6,zc)` ×0.40 + colour balance) → **sunFlare 53.20→41.48/0.8691**, **under 35.60→29.50/0.5186** (SSIM 0.520 short by 0.0014), **waterline 45.68→43.37/0.6478**, sunGlitter 36.14/0.4830; boatHelm 28.34; **boatFish 58.78/0.3738 (+0.26 within tolerance; `TW_CC=0.49` A/B returns 58.52 → global cloud-cover side effect)**.
+- **Determinism / title overlay (det9)**: grass `d` quantization 1/8 and own cutoff A/B still gave 4/5 hashes on repeats → **not adopted by default** (`TW_GRASSLODQ`/`TW_GRASSOWNCUT` default 0, diagnostics only); **`title overlay missing` warning cleared** (title raw only loads with `TW_TITLE_OVERLAY=1`; shell-start bit-identical).
+- 960 (new): 540 beach **`391FAC91…`** (×3+RW0+PERF0=5/5), 480 **`4D4E57EC…`** ×3; `-View village` 960 ×5 → 3 hashes (pre-existing grass).
 
 ## Latest: Wave 18 (2026-12-22)
 
@@ -186,26 +207,27 @@ node tools/ref_capture/compare.mjs --view beach --ref tmp/refstills/ref-beach.bg
 
 ## Verification & performance
 
-**20 acceptance cameras** (2560×1267, `--shot`, fixed `dt=1/60`, 120-frame warm-up, T0=0.26; references are real WebGPU captures from the upstream app; see [`acceptance.md`](docs/fidelity/m2/acceptance.md) §24):
+**20 acceptance cameras** (2560×1267, `--shot`, fixed `dt=1/60`, 120-frame warm-up, T0=0.26; references are real WebGPU captures from the upstream app; see [`acceptance.md`](docs/fidelity/m2/acceptance.md) §25):
 
 | View | RMSE / SSIM | View | RMSE / SSIM |
 |---|---|---|---|
-| beach | **17.43 / 0.8068** | pier | **27.13 / 0.5098** |
-| village | **29.66 / 0.4772** | aerial | **25.66 / 0.4459** |
-| palms | **30.45 / 0.6562** | sunGlitter | **36.43 / 0.4697** |
-| tLowSun | **26.94 / 0.5629** | sunFlare | 53.20 / 0.8266 |
-| waterline | 45.68 / 0.6273 | swashAbove | **28.56 / 0.5533** |
-| swashFilm | 13.91 / 0.7943 | sunset | 12.00 / 0.8369 |
-| sunsetWest | 31.33 / 0.7121 | boatHelm | **28.36 / 0.5330** |
-| boatFish | 58.52 / 0.3706 | under | 35.60 / 0.5124 |
-| night-beach | **31.82 / 0.6674** | night-pier | **35.00 / 0.5142** |
-| night-village | **12.32 / 0.8501** | night-aerial | **9.03 / 0.8739** |
+| beach | **17.03 / 0.8158** | pier | **25.85 / 0.5197** |
+| village | **29.13 / 0.4788** | aerial | 25.78 / 0.4460 |
+| palms | **29.93 / 0.6585** | sunGlitter | **36.14 / 0.4830** |
+| tLowSun | **24.37 / 0.5706** | sunFlare | **41.48 / 0.8691** |
+| waterline | **43.37 / 0.6478** | swashAbove | **27.08 / 0.5578** |
+| swashFilm | 13.48 / 0.7995 | sunset | 11.97 / 0.8374 |
+| sunsetWest | **27.48 / 0.7434** | boatHelm | 28.34 / 0.5373 |
+| boatFish | 58.78 / 0.3738 | under | **29.50 / 0.5186** |
+| night-beach | 31.79 / 0.6698 | night-pier | 35.05 / 0.5127 |
+| night-village | **12.15 / 0.8576** | night-aerial | **9.03 / 0.8739** |
 
+- **QA §25 (Wave 19)**: **0 regressions / 10 improved (pier, village, palms, sunGlitter, tLowSun, sunFlare, waterline, swashAbove, sunsetWest, under) / 10 within tolerance**; 37/37 assertions; `fish_check` same as W16; board 352 / drive 424 rows byte-identical to W15 (0 Jump overboard); Esc (synthetic/real), settings 999×999 rejected + 10 clamps + 29 keys, 167 controls / 10 pages / 27 PNGs, F11/Alt+Enter, walker OOM=0, `title overlay missing` 0 occurrences in all logs, OOM=0 / GLwarn=0; 960×540 beach `391FAC91…` (`TW_RENDERWARM=0`/`TW_PERF=0` same, 5/5), 960×480 `4D4E57EC…` ×3.
 - **QA §24 (Wave 18)**: **0 regressions / 5 improved (sunGlitter, tLowSun, swashAbove, night-beach, night-pier) / 15 within tolerance**; 37/37 assertions; `fish_check` normalized lines identical to W16; board `34D219DA…` / drive `39A04545…` byte-identical to W15 (0 Jump overboard); Esc (synthetic/real 507 frames), `TW_PANELSHOT_EXIT`, settings (999×999 rejected, 10 clamps, 29 keys), 167 controls / 10 pages / 27 PNGs, `TW_SHELL_FORCE_DUMP`, F11/Alt+Enter, walker OOM=0; 112 logs OOM=0 / GL error=0.
 - **QA §21 (Wave 16)**: **0 regressions / 3 improved (aerial, night-beach, night-village) / 17 within tolerance**; 37/37 assertions; `fish_check` bin byte-identical (0/717093 float diff); board 351 rows `34D219DA…` / drive 423 rows `39A04545…` byte-identical to W15 (step ashore f197→f316→f317; Jump overboard 0); Esc fix (synthetic + real keys: Esc→T/H/Tab work for 403–566 frames); `TW_PANELSHOT_EXIT` OK (27 PNGs / exit 0); settings clamp (999×999 rejected → 2400×1350; FOV 250→90 etc.); `TW_SHELL_FORCE_DUMP=1` (hud-none 656 KB); F11/Alt+Enter; 29-key save/load/env/CLI; walker OOM=0.
 - **QA §20 (Wave 15)**: 0 over-threshold regressions / 5 improved (aerial, night-beach, night-pier, night-village, night-aerial) / 15 within tolerance; 37/37 assertions; `fish_check` byte-identical; board 351 rows / drive 423 rows byte-identical to Wave 14 (step ashore f316; Jump overboard 0); F1/panel 167/fullscreen/settings 29-key/walker OOM=0.
-- **Determinism**: 960×540 beach ×3 **`EE7B1558978C897B88A06460FD9F8785C432D66045177195018D94F72E532679`** (`TW_RENDERWARM=0`/`TW_PERF=0` same, 5/5 identical); 960×480 ×3 **`A3B92045932383EFBDB3004806939625C38DF77FD65138C0A7E2BFC428B69646`** (same exe + shader tree; differs from Wave 16/17 hashes due to content changes; a concurrent shader re-sync changes pixels; `--shot` never reads/writes settings; a clean checkout with no gen_cache reproduces the same hash). **Known pre-existing**: `-View village` 960×540 ×5 yields 3 hashes (`8A102258…`/`BB3938C6…`×2/`12895D32…`×2, grass-tip 152–233 px / max 27–58; root cause grass sub-pixel GPU rasterization + TAA, see §24).
-- **fps (Wave 18 final exe, QA alone; 2560×1267 `--shot` / interactive fullscreen 2560×1440, 122-frame avg & tail EMA)**: shot **avg 20/20 ≥60 (min night-aerial 62.99), EMA 19/20 ≥70 (night-aerial 66.27)**; **interactive fullscreen avg 20/20 ≥60 (min 69.57), EMA 20/20 ≥70 (min night-aerial 70.67; steady 19/20, 69.87)** (after the `sky.frag` nhf early-out; before it shot was 58.25/56.09 and fullscreen 62.76/63.28). det8 quiet re-test of the W17 baseline gave night-aerial interactive EMA 70.67/70.35/70.40 → W16's 67.99 was environment/thermal drift. Methods: `TW_RENDERWARM=4`, interactive-only prepass half-frequency (`TW_PERF=0` fallback), canopy proxy off, `TW_FFT_EVERY=3`.
+- **Determinism**: 960×540 beach ×3 **`391FAC919767BBBAFF05B2CFC73A755E1BDC3727EDF66F8023B6964E548F3CF3`** (+ `TW_RENDERWARM=0`/`TW_PERF=0` same, 5/5 identical); 960×480 ×3 **`4D4E57EC60E73E76BE224195C3D39ECD688F76434CEF8F5E69D1E222531B2B6C`** (same exe + shader tree; differs from Wave 16/18 hashes due to content changes; a concurrent shader re-sync changes pixels; `--shot` never reads/writes settings; a clean checkout with no gen_cache reproduces the same hash). **Known pre-existing**: `-View village` 960×540 ×5 yields 3 hashes (`7E9B750E…`×2/`0FBE6A99…`×2/`1B3E823D…`×1; grass-tip clusters; root cause grass sub-pixel GPU rasterization + TAA; det9 literal d-quantization/own-cutoff A/B still jittered, reverted to default off).
+- **fps (Wave 19 final exe, QA alone; 2560×1267 `--shot` / interactive fullscreen 2560×1440)**: shot **avg 20/20 ≥60 (min night-aerial 62.57), EMA 19/20 ≥70 (night-aerial 66.40; recheck 63.65/67.67)**; **interactive fullscreen avg 20/20 ≥60 (min 68.97), EMA 20/20 ≥70 (min night-aerial 70.17; 3 runs 70.34/70.16/70.00), steady 19/20 (69.27)**. **Process (disclosed)**: coast9 C9M/C9G large const LUT dropped beach to shot 23.63/24.41 and ifs 22.46/22.60 (`TW_HIDE=ocean` restored 137/256 → ocean beach branch) → the whole block was reverted to W18 ocean.frag (exe unchanged); after revert shot beach **91.09/98.76** (recheck 91.51/98.87), ifs-beach **106.97/107.12**, beach 17.03/0.8158. Methods: `TW_RENDERWARM=4`, interactive-only prepass half-frequency, canopy proxy off, `TW_FFT_EVERY=3`.
 - Reference noise floor ≈0.7 RMSE; WebGPU→GL bit-exactness is not a goal. Thresholds: regression = ΔRMSE > +0.5 or ΔSSIM < −0.01; improvement = ΔRMSE < −0.5 or ΔSSIM > +0.01.
 
 ## Highlights
@@ -221,10 +243,10 @@ node tools/ref_capture/compare.mjs --view beach --ref tmp/refstills/ref-beach.bg
 
 ## Known limitations / follow-ups
 
-- **Visual residuals (after Wave 18)**: coast — rows 550–600 still ~48% of MSE (SSIM 0.23–0.27; surf shape/phase structure limit); curl/green tube not built; bottom foam absent (port wet/dry boundary ~40 px below ref); wet-mirror 2-tap not done; tLowSun left-hill crop still dark (27.4); swashAbove main cause is palm-leaf alpha shadow (met via low-sun bias + shrub 40%); night-village SSIM 0.8501 (0.855 not reached; village foreground/lights); night-aerial 9.03; village 29.66 (~8% reachable MSE left); Joe ice 23 vs 22; C far window 15,18,21 vs 13,17,22; mid sand pool +14, right field/bottom-right dark 5–8 (terrain night ambient); aerial deep-water G/B low; sunFlare 53.20/0.8266; under 35.60/0.5124; boatFish 58.52/0.3703; **`-View village` 960×540 pre-existing 3-hash jitter (grass sub-pixel raster + TAA, §24)**; shot night-aerial EMA 66.27<70 (interactive fullscreen 20/20≥70).
+- **Visual residuals (after Wave 19)**: coast rows 550–600 surf shape/phase structure (SSIM 0.23–0.29) remains the ceiling; bottom foam (wet/dry boundary ~40 px low), 2-tap wet mirror, curl/green tube not built; tLowSun left-hill crop still dark (26.7; full 24.37 good); swashAbove main cause palm-leaf shadow (twin distance 75 m now); **under SSIM 0.5186 < 0.520 (short 0.0014; RMSE 29.50 met)**; **boatFish 58.78 (+0.26; target ≤57.6 not met)**, aerial 25.78 (+0.12; target ≤25.7 not met); village 29.13 (SSIM 0.4788), night-village 12.15/0.8576 (met); Joe ice 23 vs 22; C far window; deep-water G/B; `-View village` 960 pre-existing 3-hash jitter; shot night-aerial EMA 66.40<70 (interactive fullscreen 20/20≥70); `TW_SBIASLOW` tradeoff (off: tLowSun 23.43 but swashAbove 28.37).
 - **Interaction**: Esc root cause fixed (`setKeyEventSetsDone(0)`); walker GL OOM fixed; interactive fullscreen rs0.8 upscales 2048×1152 (`TW_RENDERSCALE=1` native, lower fps); non-16:9 desktops / multi-monitor not tested; non-default boat feel only CSV A/B; interactive boat sun angle only covered via the 2 bench boat cameras exception.
 - **Scope**: M3 and the NPC vendor are not implemented; Windows-only in practice (upstream fixed GCC/GLES builds, no Linux/macOS runtime validation); TAAU opt-in; no 3D cloud volume; MotionBlur without velocity.
-- Finer gaps/risks: `docs/fidelity/m2/acceptance.md` §24 and the `tmp/m2/*8.md` reports.
+- Finer gaps/risks: `docs/fidelity/m2/acceptance.md` §25 and the `tmp/m2/*9.md` reports.
 
 ## Repository layout
 
@@ -243,9 +265,9 @@ refshots/                         reference stills (JPEG baseline)
 
 ## Docs & evidence
 
-- Acceptance: `docs/fidelity/m2/acceptance.md` (§20 Wave 15, §21 Wave 16, §24 Wave 18; 20-camera tables/fps/assertions/CSVs/residuals), `docs/fidelity/README.md` (per-Wave index §0–§24).
-- Reports: `docs/fidelity/m2/{coast6,night6,forest6,village6,ux6,coast7,night7,forest7,village7,ux7,coast8,night8,forest8,village8,det8}.md`; earlier in `docs/fidelity/{audit,m0,m1,m2}/`.
-- Media: `docs/fidelity/media/screenshots/` (stills and Wave 15/16/18 triplets), `docs/fidelity/media/*.mp4`.
+- Acceptance: `docs/fidelity/m2/acceptance.md` (§20 Wave 15, §21 Wave 16, §24 Wave 18, §25 Wave 19; 20-camera tables/fps/assertions/CSVs/residuals), `docs/fidelity/README.md` (per-Wave index §0–§25).
+- Reports: `docs/fidelity/m2/{coast6,night6,forest6,village6,ux6,coast7,night7,forest7,village7,ux7,coast8,night8,forest8,village8,det8,coast9,village9,forest9,det9,misc9}.md`; earlier in `docs/fidelity/{audit,m0,m1,m2}/`.
+- Media: `docs/fidelity/media/screenshots/` (stills and Wave 15/16/18/19 triplets), `docs/fidelity/media/*.mp4`.
 - Tools: `tools/README.md`, `tools/ref_capture/README.md`, `applications/game_tidewater/assets/MANIFEST.md`.
 
 ## Open-source scope
