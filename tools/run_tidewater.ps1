@@ -1,5 +1,5 @@
-# Launch osgVerse_Game_TideWater from the source build (no install step needed).
-# Usage:  .\run_tidewater.ps1 [-Res 1600x900] [-Fullscreen] [--shot D:\tmp\frame.bmp]
+﻿# Launch osgVerse_Game_TideWater from the source build (no install step needed).
+# Usage:  .\tools\run_tidewater.ps1 [-Res 1600x900] [-Fullscreen] [--shot D:\tmp\frame.bmp]
 # Works in both layouts (auto-detected by tools/_layout.ps1):
 #   overlay  -- this repo: osgverse/ engine snapshot + port, build/verse
 #   upstream -- an osgVerse worktree / gitee PR branch: applications/game_tidewater, build/
@@ -9,8 +9,8 @@ param(
     [string] $Res = '1280x720',
     [switch] $Fullscreen
 )
-$root = $PSScriptRoot
-. (Join-Path $root 'tools\_layout.ps1')
+$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot '_layout.ps1')
 $lay = Get-TwLayout -Root $root
 
 if (-not (Test-Path $lay.Exe)) {
