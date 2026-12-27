@@ -10,7 +10,7 @@
 |---|---|
 | **gitee (single maintained branch `tidewater`, default)** | <https://gitee.com/XiaoXiaowj/osgverse> — full fork worktree (same root layout as upstream) + Chinese README / gallery / tools |
 | **GitHub (port overlay + docs/media only)** | <https://github.com/WmjXiaoJun/tidewater-osg> — runtime asset zip in Releases |
-| **Upstream osgVerse** | base master `7dec046a` (fetched 2026-12-21); PR #36 (Wave 14) merged; port at `applications/game_tidewater/`; **PR #38** (Wave 15/16, open/mergeable): <https://gitee.com/xarray/osgverse/pulls/38> |
+| **Upstream osgVerse** | base master `ff162591` (fetched 2026-12-28); PR #36 (Wave 14) and PR #38 (Wave 15–19) merged; port at `applications/game_tidewater/`; **PR #40** (Wave 20, open/mergeable): <https://gitee.com/xarray/osgverse/pulls/40> |
 | **Acceptance / reports** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§26; [`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
@@ -294,7 +294,7 @@ refshots/                         reference stills (JPEG baseline)
 
 - **gitee**: <https://gitee.com/XiaoXiaowj/osgverse> — the only maintained branch `tidewater` (default; full fork worktree + Chinese README/gallery, images as absolute Gitee raw URLs).
 - **GitHub**: <https://github.com/WmjXiaoJun/tidewater-osg> — port-only overlay (`applications/game_tidewater/`, `assets/shaders/tidewater/`, `tools/`, `docs/fidelity/`) + asset zip in Releases; no `reference/`, runtime assets, or osgVerse/OSG engine.
-- **Upstream**: PR #36 merged into `xarray/osgverse` (Wave 14); current base synced to latest master `7dec046a` (2026-12-21); Wave 15/16 changes are submitted via a temporary PR branch (deleted once merged/closed); `tidewater` stays the single long-lived showcase branch.
+- **Upstream**: PR #36 (Wave 14) and PR #38 (Wave 15–19) are merged into `xarray/osgverse`; current base synced to master `ff162591` (2026-12-28); Wave 20 changes go through **PR #40** (`tidewater-wave20`, deleted once merged); `tidewater` stays the single long-lived showcase branch.
 - Reference project: <https://github.com/dgreenheck/tidewater> (MIT).
 
 ## License & credits

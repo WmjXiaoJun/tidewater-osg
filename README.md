@@ -11,7 +11,7 @@
 |---|---|
 | **gitee（唯一维护分支 `tidewater`，默认）** | <https://gitee.com/XiaoXiaowj/osgverse> — 完整 fork 工作树（根目录与上游同构）+ 中文 README / 效果图 / 工具 |
 | **GitHub（仅复刻 overlay + 文档/媒体）** | <https://github.com/WmjXiaoJun/tidewater-osg> — Release 提供运行资产 zip |
-| **上游 osgVerse** | 基线 master `7dec046a`（2026-12-21 拉取）；PR #36（Wave 14）已合并；复刻在 `applications/game_tidewater/`；**PR #38**（Wave 15/16，open/mergeable）：<https://gitee.com/xarray/osgverse/pulls/38> |
+| **上游 osgVerse** | 基线 master `ff162591`（2026-12-28 拉取）；PR #36（Wave 14）、PR #38（Wave 15–19）已合并；复刻在 `applications/game_tidewater/`；**PR #40**（Wave 20，open/mergeable）：<https://gitee.com/xarray/osgverse/pulls/40> |
 | **验收 / 报告** | [`docs/fidelity/m2/acceptance.md`](docs/fidelity/m2/acceptance.md) §0–§26；[`docs/fidelity/README.md`](docs/fidelity/README.md) |
 
 ![beach](docs/fidelity/media/screenshots/01-beach.jpg)
@@ -295,7 +295,7 @@ refshots/                         参考静帧（JPEG 基线）
 
 - **gitee**：<https://gitee.com/XiaoXiaowj/osgverse> —— 唯一维护分支 `tidewater`（默认；完整 fork 工作树 + 中文 README/效果图，图片为 Gitee raw 绝对地址）。
 - **GitHub**：<https://github.com/WmjXiaoJun/tidewater-osg> —— 仅复刻 overlay（`applications/game_tidewater/`、`assets/shaders/tidewater/`、`tools/`、`docs/fidelity/`）与 Release 资产 zip；不含 `reference/`、运行资产、osgVerse/OSG 引擎。
-- **上游**：PR #36 已合并进 `xarray/osgverse`（Wave 14）；当前基线已同步到最新 master `7dec046a`（2026-12-21）；Wave 15/16 的改动通过 PR 提交（临时 PR 分支，合并/关闭后删除），`tidewater` 继续作为唯一长期展示分支。
+- **上游**：PR #36（Wave 14）与 PR #38（Wave 15–19）已合并进 `xarray/osgverse`；当前基线同步到 master `ff162591`（2026-12-28）；Wave 20 改动通过 **PR #40**（`tidewater-wave20`，合并后删除）提交；`tidewater` 继续作为唯一长期展示分支。
 - 参考项目：<https://github.com/dgreenheck/tidewater>（MIT）。
 
 ## 许可与致谢
